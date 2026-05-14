@@ -11,7 +11,7 @@ It currently boots through GRUB using the Multiboot v1 header, enters a 32-bit k
 - `include/nova/*.hpp`: Kernel headers.
 - `src/kernel.cpp`: Kernel entry and initialization flow.
 - `src/terminal.cpp`: VGA text terminal.
-- `src/memory.cpp`: Multiboot memory detection, physical frame bitmap, and kernel heap free-list.
+- `src/memory.cpp`: Multiboot memory detection, physical frame bitmap, and kernel heap allocator.
 - `src/paging.cpp`: 4 MiB identity paging setup.
 - `src/cxx.cpp`: Minimal C++ runtime hooks for `new` and `delete`.
 - `src/runtime.cpp`: C++ global constructor runner.
@@ -130,9 +130,13 @@ After boot, type commands directly into the QEMU window:
 - `cpu`: show CPUID vendor and feature bits.
 - `sysinfo`: show CPU, RAM, paging, VFS, and uptime summary.
 - `mem`: show Multiboot memory information and heap usage.
-- `ls`: list files in the VFS root.
+- `heap`: show dynamic allocator statistics.
+- `heapcheck`: validate dynamic allocator metadata.
+- `ls`: list entries in the VFS root.
+- `ls docs`: list files under an initrd-backed VFS directory.
 - `cat motd.txt`: print a file from the initrd-backed VFS.
 - `stat motd.txt`: show file metadata.
+- `stat docs`: show inferred directory metadata.
 - `mounts`: show mounted filesystems.
 - `frames`: show physical frame allocator status.
 - `frame`: allocate one 4 KiB physical frame.
@@ -144,7 +148,13 @@ After boot, type commands directly into the QEMU window:
 - `about`: print a short kernel description.
 - `alloc`: allocate 64 bytes from the kernel heap.
 - `alloc 256`: allocate 256 bytes from the kernel heap.
-- `free`: free the last shell allocation.
+- `alloc 256 64`: allocate 256 bytes aligned to 64 bytes.
+- `calloc 8 32`: allocate zeroed memory for 8 blocks of 32 bytes.
+- `allocs`: list shell-tracked heap allocations.
+- `realloc 1 512`: resize allocation id 1 to 512 bytes.
+- `free`: free the latest shell allocation.
+- `free 1`: free allocation id 1.
+- `newtest 32`: allocate, fill, verify, and release a C++ dynamic array.
 - `echo text`: print text back.
 - `serial`: write a test message to COM1.
 - `panic message`: test the panic path.
@@ -217,12 +227,14 @@ Hyper-V is not recommended for this early 32-bit BIOS-style kernel. QEMU or Virt
 
 ## Using STL in the kernel
 
+NovaOS has a small dynamic kernel heap with `new`/`delete`, C-style `malloc`/`calloc`/`realloc`/`free`, nothrow allocation, aligned allocation hooks, zeroed allocation, reallocation, and heap metadata validation. Shell commands such as `heap`, `heapcheck`, `allocs`, `alloc 256 64`, `calloc 8 32`, `realloc 1 512`, `free 1`, and `newtest 32` can be used to inspect it while booted.
+
 NovaOS now uses freestanding-friendly STL pieces:
 
 - `std::array` for fixed-size tables such as keyboard scancodes and shell commands.
 - `std::string_view` for command parsing without dynamic allocation.
 
-Avoid `std::vector`, `std::string`, streams, exceptions, and iostreams for now. They usually require a hosted C++ runtime, a mature heap allocator, and more libstdc++ support than this tiny kernel has today.
+Avoid `std::vector`, `std::string`, streams, exceptions, and iostreams for now. The kernel heap can back explicit dynamic allocation, but these hosted-library pieces still need more runtime and libstdc++ policy work before they are a good default.
 
 ## About ETL
 

@@ -4,7 +4,16 @@ This text came from the boot initrd, not from the kernel binary.
 Try these commands:
 
 help
+heap
+heapcheck
 ls
+ls docs
 cat motd.txt
 cat docs/guide.txt
+alloc 256 64
+calloc 8 32
+allocs
+realloc 1 512
+free 1
+newtest 32
 

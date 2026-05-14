@@ -11,11 +11,21 @@ extern "C" uint8_t kernel_end;
 constexpr uintptr_t kFrameSize = 4096;
 constexpr uint32_t kMaxTrackedFrames = 262144;
 constexpr uint32_t kBitmapWords = kMaxTrackedFrames / 32;
+constexpr size_t kDefaultHeapAlignment = 16;
+constexpr size_t kMaxHeapAlignment = 4096;
+constexpr uint32_t kAllocationMagic = 0x4E414C4C; // "NALL"
 
 struct alignas(16) HeapBlock {
 	size_t size;
+	size_t requested;
 	HeapBlock* next;
 	bool free;
+};
+
+struct AllocationHeader {
+	HeapBlock* block;
+	size_t requested;
+	uint32_t magic;
 };
 
 Info memory_info {};
@@ -32,6 +42,42 @@ uintptr_t align_up(uintptr_t value, size_t alignment)
 uintptr_t align_down(uintptr_t value, size_t alignment)
 {
 	return value & ~(static_cast<uintptr_t>(alignment) - 1);
+}
+
+bool is_power_of_two(size_t value)
+{
+	return value != 0 && (value & (value - 1)) == 0;
+}
+
+bool normalize_alignment(size_t& alignment)
+{
+	if (alignment < kDefaultHeapAlignment) {
+		alignment = kDefaultHeapAlignment;
+	}
+
+	return alignment <= kMaxHeapAlignment && is_power_of_two(alignment);
+}
+
+bool add_overflows(uintptr_t left, uintptr_t right)
+{
+	return left + right < left;
+}
+
+void zero_bytes(void* pointer, size_t bytes)
+{
+	auto* output = static_cast<uint8_t*>(pointer);
+	for (size_t i = 0; i < bytes; ++i) {
+		output[i] = 0;
+	}
+}
+
+void copy_bytes(void* destination, const void* source, size_t bytes)
+{
+	auto* output = static_cast<uint8_t*>(destination);
+	const auto* input = static_cast<const uint8_t*>(source);
+	for (size_t i = 0; i < bytes; ++i) {
+		output[i] = input[i];
+	}
 }
 
 void set_frame_used(uint32_t frame)
@@ -154,7 +200,14 @@ void finish_reservations(uint32_t multiboot_info_addr, const multiboot::Info* bo
 void initialize_heap()
 {
 	heap_head = nullptr;
+	memory_info.heap_capacity = 0;
 	memory_info.heap_used = 0;
+	memory_info.heap_reserved = 0;
+	memory_info.heap_free = 0;
+	memory_info.heap_largest_free = 0;
+	memory_info.heap_allocations = 0;
+	memory_info.heap_blocks = 0;
+	memory_info.heap_free_blocks = 0;
 	memory_info.heap_current = memory_info.heap_start;
 
 	if (memory_info.heap_end <= memory_info.heap_start + sizeof(HeapBlock)) {
@@ -163,36 +216,107 @@ void initialize_heap()
 
 	heap_head = reinterpret_cast<HeapBlock*>(memory_info.heap_start);
 	heap_head->size = memory_info.heap_end - memory_info.heap_start - sizeof(HeapBlock);
+	heap_head->requested = 0;
 	heap_head->next = nullptr;
 	heap_head->free = true;
 }
 
-void split_block(HeapBlock& block, size_t bytes)
+void refresh_heap_info()
 {
-	if (block.size < bytes + sizeof(HeapBlock) + 16) {
+	memory_info.heap_capacity = 0;
+	memory_info.heap_used = 0;
+	memory_info.heap_reserved = 0;
+	memory_info.heap_free = 0;
+	memory_info.heap_largest_free = 0;
+	memory_info.heap_allocations = 0;
+	memory_info.heap_blocks = 0;
+	memory_info.heap_free_blocks = 0;
+	uintptr_t heap_current = memory_info.heap_start;
+
+	for (HeapBlock* block = heap_head; block != nullptr; block = block->next) {
+		++memory_info.heap_blocks;
+		memory_info.heap_capacity += static_cast<uint32_t>(block->size);
+
+		if (block->free) {
+			++memory_info.heap_free_blocks;
+			memory_info.heap_free += static_cast<uint32_t>(block->size);
+			if (block->size > memory_info.heap_largest_free) {
+				memory_info.heap_largest_free = static_cast<uint32_t>(block->size);
+			}
+			continue;
+		}
+
+		++memory_info.heap_allocations;
+		memory_info.heap_used += static_cast<uint32_t>(block->requested);
+		memory_info.heap_reserved += static_cast<uint32_t>(block->size);
+		const uintptr_t block_end = reinterpret_cast<uintptr_t>(block) + sizeof(HeapBlock) + block->size;
+		if (block_end > heap_current) {
+			heap_current = block_end;
+		}
+	}
+
+	memory_info.heap_current = heap_current;
+}
+
+void split_block(HeapBlock& block, size_t reserved_bytes)
+{
+	if (block.size < reserved_bytes + sizeof(HeapBlock) + 16) {
 		return;
 	}
 
-	const uintptr_t next_address = reinterpret_cast<uintptr_t>(&block) + sizeof(HeapBlock) + bytes;
+	const uintptr_t next_address = reinterpret_cast<uintptr_t>(&block) + sizeof(HeapBlock) + reserved_bytes;
 	auto* next = reinterpret_cast<HeapBlock*>(next_address);
-	next->size = block.size - bytes - sizeof(HeapBlock);
+	next->size = block.size - reserved_bytes - sizeof(HeapBlock);
+	next->requested = 0;
 	next->next = block.next;
 	next->free = true;
 
-	block.size = bytes;
+	block.size = reserved_bytes;
 	block.next = next;
 }
 
 void coalesce_heap()
 {
-	for (HeapBlock* block = heap_head; block != nullptr && block->next != nullptr; block = block->next) {
-		if (!block->free || !block->next->free) {
-			continue;
+	for (HeapBlock* block = heap_head; block != nullptr; block = block->next) {
+		while (block->next != nullptr && block->free && block->next->free) {
+			block->size += sizeof(HeapBlock) + block->next->size;
+			block->next = block->next->next;
 		}
-
-		block->size += sizeof(HeapBlock) + block->next->size;
-		block->next = block->next->next;
 	}
+}
+
+HeapBlock* find_block(HeapBlock* target)
+{
+	for (HeapBlock* block = heap_head; block != nullptr; block = block->next) {
+		if (block == target) {
+			return block;
+		}
+	}
+	return nullptr;
+}
+
+AllocationHeader* header_from_pointer(void* pointer)
+{
+	if (pointer == nullptr || heap_head == nullptr) {
+		return nullptr;
+	}
+
+	const uintptr_t address = reinterpret_cast<uintptr_t>(pointer);
+	if (address < memory_info.heap_start + sizeof(HeapBlock) + sizeof(AllocationHeader) || address >= memory_info.heap_end) {
+		return nullptr;
+	}
+
+	auto* allocation = reinterpret_cast<AllocationHeader*>(address - sizeof(AllocationHeader));
+	if (allocation->magic != kAllocationMagic) {
+		return nullptr;
+	}
+
+	HeapBlock* block = find_block(allocation->block);
+	if (block == nullptr || block->free || block->requested != allocation->requested) {
+		return nullptr;
+	}
+
+	return allocation;
 }
 }
 
@@ -211,6 +335,7 @@ void initialize(uint32_t multiboot_magic, uint32_t multiboot_info_addr)
 		initialize_frame_bitmap();
 		finish_reservations(multiboot_info_addr, nullptr);
 		initialize_heap();
+		refresh_heap_info();
 		return;
 	}
 
@@ -223,6 +348,7 @@ void initialize(uint32_t multiboot_magic, uint32_t multiboot_info_addr)
 		initialize_frame_bitmap();
 		finish_reservations(multiboot_info_addr, &boot_info);
 		initialize_heap();
+		refresh_heap_info();
 		return;
 	}
 
@@ -242,6 +368,7 @@ void initialize(uint32_t multiboot_magic, uint32_t multiboot_info_addr)
 	}
 	finish_reservations(multiboot_info_addr, &boot_info);
 	initialize_heap();
+	refresh_heap_info();
 }
 
 const Info& info()
@@ -255,46 +382,190 @@ void* allocate(size_t bytes, size_t alignment)
 		return nullptr;
 	}
 
-	if (alignment > 16) {
+	if (!normalize_alignment(alignment)) {
 		return nullptr;
 	}
 
-	const size_t aligned_bytes = align_up(bytes, 16);
+	if (bytes > static_cast<size_t>(memory_info.heap_end - memory_info.heap_start)) {
+		return nullptr;
+	}
+
 	for (HeapBlock* block = heap_head; block != nullptr; block = block->next) {
-		if (!block->free || block->size < aligned_bytes) {
+		if (!block->free) {
 			continue;
 		}
 
-		split_block(*block, aligned_bytes);
+		const uintptr_t usable_start = reinterpret_cast<uintptr_t>(block) + sizeof(HeapBlock);
+		if (add_overflows(usable_start, sizeof(AllocationHeader))) {
+			return nullptr;
+		}
+
+		const uintptr_t payload_start = align_up(usable_start + sizeof(AllocationHeader), alignment);
+		if (add_overflows(payload_start, bytes)) {
+			return nullptr;
+		}
+
+		const uintptr_t payload_end = payload_start + bytes;
+		const uintptr_t allocation_end = align_up(payload_end, kDefaultHeapAlignment);
+		if (allocation_end < payload_end) {
+			return nullptr;
+		}
+
+		const uintptr_t usable_end = usable_start + block->size;
+		if (allocation_end > usable_end) {
+			continue;
+		}
+
+		const size_t reserved_bytes = allocation_end - usable_start;
+		split_block(*block, reserved_bytes);
 		block->free = false;
-		memory_info.heap_used += static_cast<uint32_t>(block->size);
-		memory_info.heap_current = memory_info.heap_start + memory_info.heap_used;
-		return reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(block) + sizeof(HeapBlock));
+		block->requested = bytes;
+
+		auto* allocation = reinterpret_cast<AllocationHeader*>(payload_start - sizeof(AllocationHeader));
+		allocation->block = block;
+		allocation->requested = bytes;
+		allocation->magic = kAllocationMagic;
+
+		refresh_heap_info();
+		return reinterpret_cast<void*>(payload_start);
 	}
 
 	return nullptr;
 }
 
+void* allocate_zeroed(size_t count, size_t bytes, size_t alignment)
+{
+	if (count == 0 || bytes == 0) {
+		return nullptr;
+	}
+
+	constexpr size_t kMaxSize = ~static_cast<size_t>(0);
+	if (count > kMaxSize / bytes) {
+		return nullptr;
+	}
+
+	const size_t total = count * bytes;
+	void* pointer = allocate(total, alignment);
+	if (pointer == nullptr) {
+		return nullptr;
+	}
+
+	zero_bytes(pointer, total);
+	return pointer;
+}
+
+void* reallocate(void* pointer, size_t bytes, size_t alignment)
+{
+	if (pointer == nullptr) {
+		return allocate(bytes, alignment);
+	}
+
+	if (bytes == 0) {
+		deallocate(pointer);
+		return nullptr;
+	}
+
+	if (!normalize_alignment(alignment)) {
+		return nullptr;
+	}
+
+	AllocationHeader* allocation = header_from_pointer(pointer);
+	if (allocation == nullptr) {
+		return nullptr;
+	}
+
+	HeapBlock* block = allocation->block;
+	const size_t old_size = allocation->requested;
+	if (bytes <= old_size) {
+		allocation->requested = bytes;
+		block->requested = bytes;
+		refresh_heap_info();
+		return pointer;
+	}
+
+	void* next = allocate(bytes, alignment);
+	if (next == nullptr) {
+		return nullptr;
+	}
+
+	copy_bytes(next, pointer, old_size);
+	deallocate(pointer);
+	return next;
+}
+
 void deallocate(void* pointer)
 {
-	if (pointer == nullptr || heap_head == nullptr) {
+	AllocationHeader* allocation = header_from_pointer(pointer);
+	if (allocation == nullptr) {
 		return;
 	}
 
-	const uintptr_t address = reinterpret_cast<uintptr_t>(pointer);
-	if (address < memory_info.heap_start + sizeof(HeapBlock) || address >= memory_info.heap_end) {
-		return;
-	}
+	HeapBlock* block = allocation->block;
 
-	auto* block = reinterpret_cast<HeapBlock*>(address - sizeof(HeapBlock));
-	if (block->free) {
-		return;
-	}
+	allocation->magic = 0;
+	allocation->block = nullptr;
+	allocation->requested = 0;
 
 	block->free = true;
-	memory_info.heap_used -= static_cast<uint32_t>(block->size);
-	memory_info.heap_current = memory_info.heap_start + memory_info.heap_used;
+	block->requested = 0;
 	coalesce_heap();
+	refresh_heap_info();
+}
+
+size_t allocation_size(void* pointer)
+{
+	AllocationHeader* allocation = header_from_pointer(pointer);
+	if (allocation == nullptr) {
+		return 0;
+	}
+	return allocation->requested;
+}
+
+bool validate_heap()
+{
+	if (heap_head == nullptr) {
+		return memory_info.heap_capacity == 0 && memory_info.heap_allocations == 0;
+	}
+
+	if (reinterpret_cast<uintptr_t>(heap_head) != memory_info.heap_start) {
+		return false;
+	}
+
+	for (HeapBlock* block = heap_head; block != nullptr; block = block->next) {
+		const uintptr_t block_start = reinterpret_cast<uintptr_t>(block);
+		if (block_start < memory_info.heap_start || add_overflows(block_start, sizeof(HeapBlock))) {
+			return false;
+		}
+
+		const uintptr_t usable_start = block_start + sizeof(HeapBlock);
+		if (add_overflows(usable_start, block->size)) {
+			return false;
+		}
+
+		const uintptr_t usable_end = usable_start + block->size;
+		if (usable_end > memory_info.heap_end) {
+			return false;
+		}
+
+		if (!block->free && (block->requested == 0 || block->requested > block->size)) {
+			return false;
+		}
+
+		if (block->free && block->requested != 0) {
+			return false;
+		}
+
+		if (block->next == nullptr) {
+			continue;
+		}
+
+		const uintptr_t next_start = reinterpret_cast<uintptr_t>(block->next);
+		if (next_start != usable_end) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 uintptr_t allocate_frame()

@@ -7,6 +7,7 @@ NovaOS parses it at boot and exposes the files through shell commands.
 Current filesystem commands:
 
 ls
+ls docs
 stat <path>
 cat <path>
 mounts
@@ -16,5 +17,19 @@ System inspection commands:
 boot
 cpu
 sysinfo
+heap
+heapcheck
 time
 uptime
+
+Dynamic allocation commands:
+
+alloc
+alloc 256
+alloc 256 64
+calloc 8 32
+allocs
+realloc 1 512
+free
+free 1
+newtest 32

@@ -134,10 +134,14 @@ boot
 cpu
 sysinfo
 mem
+heap
+heapcheck
 ls
+ls docs
 cat motd.txt
 cat docs/guide.txt
 stat motd.txt
+stat docs
 mounts
 frames
 frame
@@ -147,7 +151,13 @@ uptime
 time
 alloc
 alloc 256
+alloc 256 64
+calloc 8 32
+allocs
+realloc 1 512
 free
+free 1
+newtest 32
 serial
 echo xin chao
 clear
@@ -159,9 +169,11 @@ reboot
 
 ## 7. Ghi chu ve STL
 
+Kernel hien co heap dong nho cho `new`/`delete`, C-style `malloc`/`calloc`/`realloc`/`free`, cap phat nothrow, cap phat co alignment, zeroed allocation, reallocation, va kiem tra metadata. Trong shell co the dung `heap`, `heapcheck`, `allocs`, `alloc 256 64`, `calloc 8 32`, `realloc 1 512`, `free 1`, va `newtest 32` de quan sat.
+
 Kernel hien dang dung cac phan STL an toan cho freestanding:
 
 - `std::array`: bang co kich thuoc co dinh.
 - `std::string_view`: xu ly chuoi khong cap phat dong.
 
-Chua nen dung `std::vector`, `std::string`, `iostream` luc nay vi chung thuong can hosted C++ runtime, heap day du, exception/RTTI policy, va libstdc++ phu hop voi kernel.
+Chua nen dung `std::vector`, `std::string`, `iostream` luc nay vi chung van can them runtime policy, exception/RTTI policy, va libstdc++ phu hop voi kernel.

@@ -2,6 +2,7 @@
 #include "nova/initrd.hpp"
 
 #include <array>
+#include <stddef.h>
 
 namespace nova::vfs {
 namespace {
@@ -11,6 +12,67 @@ std::array<File, kMaxFiles> files {};
 uint32_t files_count = 0;
 bool mounted = false;
 std::string_view source = "none";
+
+std::string_view normalize_path(std::string_view path)
+{
+	while (path.size() >= 2 && path[0] == '.' && path[1] == '/') {
+		path.remove_prefix(2);
+	}
+
+	while (!path.empty() && path[0] == '/') {
+		path.remove_prefix(1);
+	}
+
+	if (path == ".") {
+		return {};
+	}
+
+	return path;
+}
+
+std::string_view normalize_directory_path(std::string_view path)
+{
+	path = normalize_path(path);
+	while (!path.empty() && path[path.size() - 1] == '/') {
+		path.remove_suffix(1);
+	}
+	return path;
+}
+
+bool starts_with(std::string_view text, std::string_view prefix)
+{
+	return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
+}
+
+bool is_descendant_of(std::string_view file_name, std::string_view directory)
+{
+	if (directory.empty()) {
+		return !file_name.empty();
+	}
+
+	return file_name.size() > directory.size()
+		&& starts_with(file_name, directory)
+		&& file_name[directory.size()] == '/';
+}
+
+std::string_view child_path(std::string_view file_name, std::string_view directory)
+{
+	if (directory.empty()) {
+		return file_name;
+	}
+
+	return file_name.substr(directory.size() + 1);
+}
+
+size_t find_separator(std::string_view text)
+{
+	for (size_t i = 0; i < text.size(); ++i) {
+		if (text[i] == '/') {
+			return i;
+		}
+	}
+	return text.size();
+}
 }
 
 void initialize()
@@ -65,9 +127,7 @@ const File* file_at(uint32_t index)
 
 const File* find(std::string_view path)
 {
-	if (path.size() > 0 && path[0] == '/') {
-		path.remove_prefix(1);
-	}
+	path = normalize_path(path);
 
 	for (uint32_t i = 0; i < files_count; ++i) {
 		if (files[i].name == path) {
@@ -75,6 +135,74 @@ const File* find(std::string_view path)
 		}
 	}
 	return nullptr;
+}
+
+bool directory_exists(std::string_view path)
+{
+	path = normalize_directory_path(path);
+	if (!mounted) {
+		return false;
+	}
+
+	if (path.empty()) {
+		return true;
+	}
+
+	for (uint32_t i = 0; i < files_count; ++i) {
+		if (is_descendant_of(files[i].name, path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool list_directory(std::string_view path, DirectoryVisitor visitor, void* context)
+{
+	path = normalize_directory_path(path);
+	if (visitor == nullptr || !directory_exists(path)) {
+		return false;
+	}
+
+	std::array<std::string_view, kMaxFiles> emitted {};
+	uint32_t emitted_count = 0;
+
+	for (uint32_t i = 0; i < files_count; ++i) {
+		const File& file = files[i];
+		if (!is_descendant_of(file.name, path)) {
+			continue;
+		}
+
+		const std::string_view child = child_path(file.name, path);
+		const size_t separator = find_separator(child);
+		const std::string_view name = child.substr(0, separator);
+		if (name.empty()) {
+			continue;
+		}
+
+		bool already_emitted = false;
+		for (uint32_t j = 0; j < emitted_count; ++j) {
+			if (emitted[j] == name) {
+				already_emitted = true;
+				break;
+			}
+		}
+
+		if (already_emitted) {
+			continue;
+		}
+
+		if (emitted_count < emitted.size()) {
+			emitted[emitted_count++] = name;
+		}
+
+		const NodeKind kind = separator == child.size() ? NodeKind::File : NodeKind::Directory;
+		const uint32_t size = kind == NodeKind::File ? file.size : 0;
+		if (!visitor(DirectoryEntry {name, kind, size}, context)) {
+			return true;
+		}
+	}
+
+	return true;
 }
 }
 

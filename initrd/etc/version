@@ -1,4 +1,4 @@
 NovaOS development initrd
 stage=kernel-foundation
-features=multiboot,gdt,idt,pic,pit,keyboard,serial,paging,heap,initrd
+features=multiboot,gdt,idt,pic,pit,keyboard,serial,paging,heap,malloc,heapcheck,initrd
 
