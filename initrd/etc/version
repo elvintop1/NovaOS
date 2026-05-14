@@ -1,0 +1,4 @@
+NovaOS development initrd
+stage=kernel-foundation
+features=multiboot,gdt,idt,pic,pit,keyboard,serial,paging,heap,initrd
+

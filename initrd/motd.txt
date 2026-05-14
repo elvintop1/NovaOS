@@ -1,0 +1,10 @@
+Welcome to NovaOS.
+
+This text came from the boot initrd, not from the kernel binary.
+Try these commands:
+
+help
+ls
+cat motd.txt
+cat docs/guide.txt
+

@@ -1,0 +1,20 @@
+NovaOS initrd guide
+===================
+
+The initrd is a small ustar archive loaded by GRUB as a Multiboot module.
+NovaOS parses it at boot and exposes the files through shell commands.
+
+Current filesystem commands:
+
+ls
+stat <path>
+cat <path>
+mounts
+
+System inspection commands:
+
+boot
+cpu
+sysinfo
+time
+uptime
