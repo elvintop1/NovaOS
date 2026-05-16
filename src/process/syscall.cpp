@@ -1,4 +1,5 @@
 #include "quantos/syscall.hpp"
+#include "quantos/security.hpp"
 #include "quantos/task.hpp"
 #include "quantos/timer.hpp"
 #include "quantos/user.hpp"
@@ -25,27 +26,42 @@ uint32_t dispatch(uint32_t number, uint32_t arg0, uint32_t arg1, uint32_t arg2, 
 		task::yield();
 		return 0;
 	case Spawn: {
+		if (!security::require(security::Capability::TaskManage, "sys.spawn", string_argument(arg0, arg1))) {
+			return 0;
+		}
 		const task::SpawnResult result = task::spawn(string_argument(arg0, arg1), arg2);
 		return result.ok ? result.pid : 0;
 	}
 	case Kill:
+		if (!security::require(security::Capability::TaskManage, "sys.kill", "pid")) {
+			return 1;
+		}
 		return task::kill(arg0) ? 0 : 1;
 	case Sleep:
+		if (!security::require(security::Capability::TaskManage, "sys.sleep", "pid")) {
+			return 1;
+		}
 		return task::sleep(arg0, arg1) ? 0 : 1;
 	case TaskCount:
 		return task::task_count();
 	case Reap:
+		if (!security::require(security::Capability::TaskManage, "sys.reap", "tasks")) {
+			return 0;
+		}
 		return task::reap_stopped();
 	case GetPriority:
 		return task::priority(arg0);
 	case SetPriority:
+		if (!security::require(security::Capability::TaskManage, "sys.setpriority", "pid")) {
+			return 1;
+		}
 		return task::set_priority(arg0, arg1) ? 0 : 1;
 	case GetUid:
 		return user::uid();
 	case GetGid:
 		return user::gid();
 	case Login:
-		return user::login(string_argument(arg0, arg1)) ? 0 : 1;
+		return security::switch_user(string_argument(arg0, arg1)) ? 0 : 1;
 	default:
 		return 0xFFFFFFFFu;
 	}

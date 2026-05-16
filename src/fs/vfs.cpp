@@ -1,6 +1,9 @@
 #include "quantos/vfs.hpp"
 #include "quantos/initrd.hpp"
+#include "quantos/log.hpp"
 #include "quantos/memory.hpp"
+#include "quantos/resource.hpp"
+#include "quantos/security.hpp"
 #include "quantos/task.hpp"
 #include "quantos/timer.hpp"
 #include "quantos/terminal.hpp"
@@ -14,8 +17,8 @@ namespace {
 constexpr uint32_t kMaxFiles = 32;
 constexpr uint32_t kMaxRamFiles = 16;
 constexpr uint32_t kMaxRamDirectories = 16;
-constexpr uint32_t kDeviceFileCount = 7;
-constexpr uint32_t kProcFileCount = 8;
+constexpr uint32_t kDeviceFileCount = 9;
+constexpr uint32_t kProcFileCount = 13;
 constexpr uint32_t kMaxDirectoryEntries = kMaxFiles + kMaxRamFiles + kMaxRamDirectories + kDeviceFileCount + kProcFileCount + 2;
 constexpr uint32_t kMaxPathLength = 64;
 constexpr uint32_t kDeviceBufferSize = 512;
@@ -68,6 +71,8 @@ constexpr std::array<DeviceFileDescriptor, kDeviceFileCount> device_files {{
 	{"dev/uptime", 0444, false},
 	{"dev/console", 0622, true},
 	{"dev/tty", 0622, true},
+	{"dev/kmsg", 0622, true},
+	{"dev/audit", 0600, true},
 }};
 
 constexpr std::array<ProcFileDescriptor, kProcFileCount> proc_files {{
@@ -79,6 +84,11 @@ constexpr std::array<ProcFileDescriptor, kProcFileCount> proc_files {{
 	{"proc/mounts"},
 	{"proc/filesystems"},
 	{"proc/users"},
+	{"proc/kmsg"},
+	{"proc/logstats"},
+	{"proc/security"},
+	{"proc/audit"},
+	{"proc/limits"},
 }};
 
 std::array<File, kMaxFiles> files {};
@@ -95,6 +105,10 @@ uint32_t ram_directories_count = 0;
 uint32_t random_state = 0x51544F53u;
 bool mounted = false;
 std::string_view source = "none";
+
+uint32_t ram_file_count_for_uid(uint32_t uid);
+uint32_t ram_directory_count_for_uid(uint32_t uid);
+uint32_t ram_bytes_for_uid(uint32_t uid);
 
 std::string_view normalize_path(std::string_view path)
 {
@@ -321,6 +335,20 @@ void build_device_file(std::string_view name)
 	} else if (name == "dev/uptime") {
 		device_append_uint(timer::uptime_seconds());
 		device_append(" seconds\n");
+	} else if (name == "dev/kmsg") {
+		device_buffer.size = log::copy_to(device_buffer.bytes.data(), device_buffer.bytes.size());
+	} else if (name == "dev/audit") {
+		device_append("allowed=");
+		device_append_uint(security::allow_count());
+		device_append(" denied=");
+		device_append_uint(security::deny_count());
+		device_append(" last=");
+		device_append(security::last_decision());
+		device_append(" action=");
+		device_append(security::last_action());
+		device_append(" target=");
+		device_append(security::last_target());
+		device_append("\n");
 	} else if (name == "dev/console" || name == "dev/tty") {
 		device_append("QuantOS VGA console\n");
 	}
@@ -338,11 +366,24 @@ bool write_device(std::string_view path, std::string_view contents)
 		return true;
 	}
 	if (path == "dev/console" || path == "dev/tty") {
+		if (!security::require(security::Capability::DeviceWrite, "dev.write", path)) {
+			return false;
+		}
 		terminal::write(contents);
 		if (contents.empty() || contents[contents.size() - 1] != '\n') {
 			terminal::write_line("");
 		}
 		return true;
+	}
+	if (path == "dev/kmsg") {
+		if (!security::require(security::Capability::LogWrite, "log.write", path)) {
+			return false;
+		}
+		log::info(contents);
+		return true;
+	}
+	if (path == "dev/audit") {
+		return security::require(security::Capability::SystemAdmin, "audit.write", contents);
 	}
 	return false;
 }
@@ -408,6 +449,8 @@ void proc_append_task_row(const task::Task& item)
 {
 	proc_append_uint(item.pid);
 	proc_append("\t");
+	proc_append_uint(item.uid);
+	proc_append("\t");
 	proc_append(task::state_name(item.state));
 	proc_append("\t");
 	proc_append(task::program_name(item.program));
@@ -428,7 +471,7 @@ void build_proc_version()
 {
 	proc_append_line("name", "QuantOS");
 	proc_append_line("kernel", "i386 freestanding C++ kernel");
-	proc_append_line("stage", "multiuser-devfs-procfs-syscall");
+	proc_append_line("stage", "resource-governance-devfs-procfs-security");
 	proc_append_line("abi", "int 0x80");
 	proc_append_line("scheduler", "cooperative priority kernel threads");
 	proc_append_line("user", user::current().name);
@@ -464,7 +507,7 @@ void build_proc_meminfo()
 
 void build_proc_tasks()
 {
-	proc_append("pid\tstate\tprogram\tprio\tcpu\twork\tevents\tname\n");
+	proc_append("pid\tuid\tstate\tprogram\tprio\tcpu\twork\tevents\tname\n");
 	for (uint32_t i = 0; i < task::max_tasks(); ++i) {
 		const task::Task* item = task::task_at(i);
 		if (item != nullptr) {
@@ -501,6 +544,9 @@ void build_proc_filesystems()
 	proc_append("ramfs\n");
 	proc_append("devfs\n");
 	proc_append("procfs\n");
+	proc_append("kmsg\n");
+	proc_append("securityfs\n");
+	proc_append("resourcefs\n");
 }
 
 void build_proc_users()
@@ -526,6 +572,95 @@ void build_proc_users()
 	}
 }
 
+void build_proc_kmsg()
+{
+	proc_buffer.size = log::copy_to(proc_buffer.bytes.data(), proc_buffer.bytes.size());
+}
+
+void build_proc_logstats()
+{
+	proc_append_line_uint("entries", log::entry_count());
+	proc_append_line_uint("dropped_bytes", log::dropped_bytes());
+}
+
+void proc_append_capability_list(uint32_t mask)
+{
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < security::capability_count(); ++i) {
+		const security::Capability capability = security::capability_at(i);
+		if ((mask & static_cast<uint32_t>(capability)) == 0) {
+			continue;
+		}
+		if (count != 0) {
+			proc_append(",");
+		}
+		proc_append(security::name(capability));
+		++count;
+	}
+	if (count == 0) {
+		proc_append("(none)");
+	}
+}
+
+void build_proc_security()
+{
+	proc_append("user: ");
+	proc_append(user::current().name);
+	proc_append("\nbase: ");
+	proc_append_capability_list(security::base_mask());
+	proc_append("\neffective: ");
+	proc_append_capability_list(security::current_mask());
+	proc_append("\nmodel: capability+unix-mode-bits\n");
+}
+
+void build_proc_audit()
+{
+	proc_append_line_uint("allowed", security::allow_count());
+	proc_append_line_uint("denied", security::deny_count());
+	proc_append_line("last", security::last_decision());
+	proc_append_line("last_action", security::last_action());
+	proc_append_line("last_target", security::last_target());
+}
+
+void proc_append_limit_value(uint32_t value)
+{
+	if (value == 0xFFFFFFFFu) {
+		proc_append("unlimited");
+		return;
+	}
+	proc_append_uint(value);
+}
+
+void proc_append_limit_line(std::string_view name, uint32_t used, uint32_t limit)
+{
+	proc_append(name);
+	proc_append(": ");
+	proc_append_uint(used);
+	proc_append("/");
+	proc_append_limit_value(limit);
+	proc_append("\n");
+}
+
+void build_proc_limits()
+{
+	const uint32_t uid = user::uid();
+	const resource::Limits limits = resource::limits_for_uid(uid);
+	proc_append("user: ");
+	proc_append(user::current().name);
+	proc_append("\nuid: ");
+	proc_append_uint(uid);
+	proc_append("\n");
+	proc_append_limit_line("ram_files", ram_file_count_for_uid(uid), limits.ram_files);
+	proc_append_limit_line("ram_dirs", ram_directory_count_for_uid(uid), limits.ram_directories);
+	proc_append_limit_line("ram_bytes", ram_bytes_for_uid(uid), limits.ram_bytes);
+	proc_append_limit_line("tasks", task::task_count_for_uid(uid), limits.tasks);
+	proc_append_line_uint("resource_allowed", resource::allow_count());
+	proc_append_line_uint("resource_denied", resource::deny_count());
+	proc_append_line("last", resource::last_decision());
+	proc_append_line("last_action", resource::last_action());
+	proc_append_line("last_target", resource::last_target());
+}
+
 void build_proc_file(std::string_view name)
 {
 	proc_buffer.size = 0;
@@ -545,6 +680,16 @@ void build_proc_file(std::string_view name)
 		build_proc_filesystems();
 	} else if (name == "proc/users") {
 		build_proc_users();
+	} else if (name == "proc/kmsg") {
+		build_proc_kmsg();
+	} else if (name == "proc/logstats") {
+		build_proc_logstats();
+	} else if (name == "proc/security") {
+		build_proc_security();
+	} else if (name == "proc/audit") {
+		build_proc_audit();
+	} else if (name == "proc/limits") {
+		build_proc_limits();
 	}
 }
 
@@ -735,6 +880,51 @@ void refresh_ram_directory_count()
 	}
 }
 
+uint32_t ram_file_count_for_uid(uint32_t uid)
+{
+	uint32_t count = 0;
+	for (const auto& file : ram_files) {
+		if (file.used && file.uid == uid) {
+			++count;
+		}
+	}
+	return count;
+}
+
+uint32_t ram_directory_count_for_uid(uint32_t uid)
+{
+	uint32_t count = 0;
+	for (const auto& directory : ram_directories) {
+		if (directory.used && directory.uid == uid) {
+			++count;
+		}
+	}
+	return count;
+}
+
+uint32_t ram_bytes_for_uid(uint32_t uid)
+{
+	uint32_t bytes = 0;
+	for (const auto& file : ram_files) {
+		if (file.used && file.uid == uid) {
+			bytes += file.size;
+		}
+	}
+	return bytes;
+}
+
+uint32_t proposed_ram_bytes_for_file(const RamFile& target, uint32_t next_size)
+{
+	uint32_t bytes = 0;
+	for (const auto& file : ram_files) {
+		if (!file.used || file.uid != target.uid) {
+			continue;
+		}
+		bytes += (&file == &target) ? next_size : file.size;
+	}
+	return bytes;
+}
+
 bool reserve_ram_capacity(RamFile& file, uint32_t capacity)
 {
 	if (capacity <= file.capacity) {
@@ -761,6 +951,10 @@ bool write_bytes(RamFile& file, std::string_view contents, bool append)
 	const uint32_t old_size = append ? file.size : 0;
 	const uint32_t next_size = old_size + static_cast<uint32_t>(contents.size());
 	if (next_size < old_size) {
+		return false;
+	}
+
+	if (!resource::allow(resource::Kind::RamBytes, file.uid, proposed_ram_bytes_for_file(file, next_size), "ram.bytes", ram_name(file))) {
 		return false;
 	}
 
@@ -1026,6 +1220,9 @@ bool write_file(std::string_view path, std::string_view contents)
 	if (is_proc_path(path)) {
 		return false;
 	}
+	if (!security::require(security::Capability::FileWrite, "vfs.write", path)) {
+		return false;
+	}
 
 	RamFile* file = find_ram_file(path);
 	bool created = false;
@@ -1034,6 +1231,11 @@ bool write_file(std::string_view path, std::string_view contents)
 			return false;
 		}
 		if (!can_write_directory(parent_directory(path))) {
+			return false;
+		}
+
+		const uint32_t owner_uid = user::uid();
+		if (!resource::allow(resource::Kind::RamFiles, owner_uid, ram_file_count_for_uid(owner_uid) + 1, "ram.file", path)) {
 			return false;
 		}
 
@@ -1047,7 +1249,7 @@ bool write_file(std::string_view path, std::string_view contents)
 		file->size = 0;
 		file->capacity = 0;
 		file->mode = kDefaultFileMode;
-		file->uid = user::uid();
+		file->uid = owner_uid;
 		file->gid = user::gid();
 		created = true;
 	} else if (!can_write(file->mode, file->uid, file->gid)) {
@@ -1074,6 +1276,9 @@ bool append_file(std::string_view path, std::string_view contents)
 	RamFile* file = find_ram_file(path);
 	if (file == nullptr) {
 		return write_file(path, contents);
+	}
+	if (!security::require(security::Capability::FileWrite, "vfs.append", path)) {
+		return false;
 	}
 	if (!can_write(file->mode, file->uid, file->gid)) {
 		return false;
@@ -1106,6 +1311,9 @@ bool rename_file(std::string_view source_path, std::string_view destination)
 	if (is_device_path(source_path) || is_device_path(destination) || is_proc_path(source_path) || is_proc_path(destination)) {
 		return false;
 	}
+	if (!security::require(security::Capability::FileWrite, "vfs.rename", source_path)) {
+		return false;
+	}
 
 	RamFile* file = find_ram_file(source_path);
 	if (file == nullptr) {
@@ -1135,6 +1343,9 @@ bool remove_file(std::string_view path)
 	if (file == nullptr) {
 		return false;
 	}
+	if (!security::require(security::Capability::FileWrite, "vfs.remove", path)) {
+		return false;
+	}
 	if (!owns_node(file->uid) || !can_write_directory(parent_directory(path))) {
 		return false;
 	}
@@ -1155,10 +1366,18 @@ bool create_directory(std::string_view path)
 	if (is_device_path(path) || is_proc_path(path)) {
 		return false;
 	}
+	if (!security::require(security::Capability::FileWrite, "vfs.mkdir", path)) {
+		return false;
+	}
 	if (find(path) != nullptr || directory_exists(path)) {
 		return false;
 	}
 	if (!can_write_directory(parent_directory(path))) {
+		return false;
+	}
+
+	const uint32_t owner_uid = user::uid();
+	if (!resource::allow(resource::Kind::RamDirectories, owner_uid, ram_directory_count_for_uid(owner_uid) + 1, "ram.dir", path)) {
 		return false;
 	}
 
@@ -1168,7 +1387,7 @@ bool create_directory(std::string_view path)
 	}
 
 	directory->used = true;
-	directory->uid = user::uid();
+	directory->uid = owner_uid;
 	directory->gid = user::gid();
 	directory->mode = kDefaultDirectoryMode;
 	refresh_ram_directory_count();
@@ -1185,6 +1404,9 @@ bool remove_directory(std::string_view path)
 
 	RamDirectory* directory = find_ram_directory(path);
 	if (directory == nullptr) {
+		return false;
+	}
+	if (!security::require(security::Capability::FileWrite, "vfs.rmdir", path)) {
 		return false;
 	}
 	if (!owns_node(directory->uid) || !can_write_directory(parent_directory(path))) {
@@ -1221,6 +1443,9 @@ bool chmod(std::string_view path, uint16_t mode)
 	if (path.empty() || is_device_path(path) || is_proc_path(path)) {
 		return false;
 	}
+	if (!security::require(security::Capability::FileWrite, "vfs.chmod", path)) {
+		return false;
+	}
 
 	mode &= 07777;
 	RamFile* file = find_ram_file(path);
@@ -1251,9 +1476,20 @@ bool chown(std::string_view path, uint32_t uid, uint32_t gid)
 	if (path.empty() || is_device_path(path) || is_proc_path(path) || !user::is_root()) {
 		return false;
 	}
+	if (!security::require(security::Capability::SystemAdmin, "vfs.chown", path)) {
+		return false;
+	}
 
 	RamFile* file = find_ram_file(path);
 	if (file != nullptr) {
+		if (file->uid != uid) {
+			if (!resource::allow(resource::Kind::RamFiles, uid, ram_file_count_for_uid(uid) + 1, "ram.chown.file", path)) {
+				return false;
+			}
+			if (!resource::allow(resource::Kind::RamBytes, uid, ram_bytes_for_uid(uid) + file->size, "ram.chown.bytes", path)) {
+				return false;
+			}
+		}
 		file->uid = uid;
 		file->gid = gid;
 		refresh_ram_file_views();
@@ -1262,6 +1498,10 @@ bool chown(std::string_view path, uint32_t uid, uint32_t gid)
 
 	RamDirectory* directory = find_ram_directory(path);
 	if (directory != nullptr) {
+		if (directory->uid != uid
+			&& !resource::allow(resource::Kind::RamDirectories, uid, ram_directory_count_for_uid(uid) + 1, "ram.chown.dir", path)) {
+			return false;
+		}
 		directory->uid = uid;
 		directory->gid = gid;
 		return true;

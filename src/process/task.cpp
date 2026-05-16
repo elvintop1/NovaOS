@@ -1,5 +1,7 @@
 #include "quantos/task.hpp"
 #include "quantos/memory.hpp"
+#include "quantos/resource.hpp"
+#include "quantos/user.hpp"
 
 #include <array>
 #include <stddef.h>
@@ -250,6 +252,8 @@ void initialize(uint32_t timer_frequency_hz)
 	Task& idle = tasks[0];
 	idle.pid = next_pid++;
 	idle.parent_pid = 0;
+	idle.uid = 0;
+	idle.gid = 0;
 	idle.state = State::Running;
 	idle.program = Program::Idle;
 	idle.priority = kIdlePriority;
@@ -331,6 +335,11 @@ SpawnResult spawn(std::string_view program_name_text, uint32_t runtime_seconds)
 		return {false, 0, "process table is full; run reap after tasks stop"};
 	}
 
+	const uint32_t owner_uid = user::uid();
+	if (!resource::allow(resource::Kind::Tasks, owner_uid, task_count_for_uid(owner_uid) + 1, "task.spawn", program_name_text)) {
+		return {false, 0, "resource task limit reached"};
+	}
+
 	const uint32_t pid = next_pid++;
 	if (next_pid == 0) {
 		next_pid = kIdlePid + 1;
@@ -339,6 +348,8 @@ SpawnResult spawn(std::string_view program_name_text, uint32_t runtime_seconds)
 	*slot = {};
 	slot->pid = pid;
 	slot->parent_pid = kIdlePid;
+	slot->uid = owner_uid;
+	slot->gid = user::gid();
 	slot->state = State::Ready;
 	slot->program = program;
 	slot->priority = kDefaultPriority;
@@ -464,6 +475,17 @@ uint32_t task_count()
 	uint32_t count = 0;
 	for (const auto& task : tasks) {
 		if (task.state != State::Unused) {
+			++count;
+		}
+	}
+	return count;
+}
+
+uint32_t task_count_for_uid(uint32_t uid)
+{
+	uint32_t count = 0;
+	for (const auto& task : tasks) {
+		if (task.state != State::Unused && !task.system && task.uid == uid) {
 			++count;
 		}
 	}

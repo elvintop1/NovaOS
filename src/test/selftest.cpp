@@ -1,6 +1,9 @@
 #include "quantos/selftest.hpp"
+#include "quantos/log.hpp"
 #include "quantos/memory.hpp"
 #include "quantos/paging.hpp"
+#include "quantos/resource.hpp"
+#include "quantos/security.hpp"
 #include "quantos/serial.hpp"
 #include "quantos/syscall.hpp"
 #include "quantos/task.hpp"
@@ -100,6 +103,9 @@ bool known_suite(std::string_view suite)
 		|| suite == "boot"
 		|| suite == "vfs"
 		|| suite == "devfs"
+		|| suite == "log"
+		|| suite == "security"
+		|| suite == "limits"
 		|| suite == "procfs"
 		|| suite == "users"
 		|| suite == "tasks"
@@ -195,12 +201,83 @@ void run_devfs_tests()
 	check(vfs::write_file("dev/nul", "discarded"), "dev nul write");
 	check(!vfs::write_file("dev/zero", "x"), "dev zero rejects writes");
 	check(vfs::write_file("dev/console", "selftest console write"), "dev console write");
+	check(vfs::write_file("dev/kmsg", "selftest kmsg write"), "dev kmsg write");
 
 	const vfs::File* zero = vfs::find("dev/zero");
 	check(zero != nullptr && zero->size == 64 && all_zero(*zero), "dev zero reads zero bytes");
 	check(file_contains("dev/random", " "), "dev random produces sample");
 	check(file_contains("dev/uptime", "seconds"), "dev uptime readable");
-	check(count_directory("dev") >= 7, "dev directory listing");
+	check(file_contains("dev/kmsg", "selftest kmsg write"), "dev kmsg readable");
+	check(count_directory("dev") >= 9, "dev directory listing");
+}
+
+void run_security_tests()
+{
+	emit_line("[selftest] suite security");
+	user::login("root");
+	security::reset();
+	check(security::has(security::Capability::SystemAdmin), "root has system-admin capability");
+	check(security::has(security::Capability::TaskManage), "root has task-manage capability");
+	check(file_contains("proc/security", "capability+unix-mode-bits"), "proc security model visible");
+
+	check(security::drop(security::Capability::LogWrite), "capdrop log-write");
+	check(!security::has(security::Capability::LogWrite), "capdrop removed log-write");
+	check(!vfs::write_file("dev/kmsg", "selftest denied kmsg"), "log write denied after capdrop");
+	check(file_contains("proc/audit", "denied"), "proc audit records deny count");
+	security::reset();
+	check(vfs::write_file("dev/kmsg", "selftest allowed kmsg"), "log write restored after capreset");
+
+	user::login("guest");
+	check(!security::has(security::Capability::LogWrite), "guest lacks log-write capability");
+	check(!security::switch_user("root"), "guest cannot switch to root through security");
+	user::login("root");
+	security::reset();
+}
+
+void run_log_tests()
+{
+	emit_line("[selftest] suite log");
+	const uint32_t before = log::entry_count();
+	log::info("selftest log info marker");
+	log::warn("selftest log warn marker");
+	check(log::entry_count() >= before + 2, "log entry count increments");
+	check(file_contains("proc/kmsg", "selftest log info marker"), "proc kmsg includes info marker");
+	check(file_contains("proc/kmsg", "selftest log warn marker"), "proc kmsg includes warn marker");
+	check(file_contains("proc/logstats", "entries"), "proc logstats entries");
+	check(vfs::write_file("dev/kmsg", "selftest dev kmsg marker"), "dev kmsg accepts writes");
+	check(file_contains("proc/kmsg", "selftest dev kmsg marker"), "dev kmsg writes feed proc kmsg");
+}
+
+void run_limit_tests()
+{
+	emit_line("[selftest] suite limits");
+	user::login("root");
+	security::reset();
+	resource::initialize();
+	check(file_contains("proc/limits", "ram_bytes"), "proc limits readable");
+
+	user::login("guest");
+	security::reset();
+	check(vfs::write_file("tmp/guest/limit-small.txt", "ok"), "guest writes within byte quota");
+	constexpr std::string_view large =
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		"0123456789abcdef0123456789abcdef";
+	check(!vfs::write_file("tmp/guest/limit-big.txt", large), "guest ram byte quota denies large write");
+	check(file_contains("proc/limits", "last: deny"), "proc limits records deny");
+
+	const task::SpawnResult first = task::spawn("counter", 1);
+	check(first.ok, "guest task quota allows first task");
+	const task::SpawnResult second = task::spawn("counter", 1);
+	check(!second.ok, "guest task quota denies second task");
+	if (first.ok) {
+		task::kill(first.pid);
+		task::reap_stopped();
+	}
+
+	user::login("root");
+	security::reset();
+	vfs::remove_file("tmp/guest/limit-small.txt");
 }
 
 void run_procfs_tests()
@@ -214,7 +291,13 @@ void run_procfs_tests()
 	check(file_contains("proc/users", "root"), "proc users includes root");
 	check(file_contains("proc/users", "guest"), "proc users includes guest");
 	check(file_contains("proc/tasks", "pid"), "proc tasks has header");
-	check(count_directory("proc") >= 8, "proc directory listing");
+	log::info("selftest procfs kmsg marker");
+	check(file_contains("proc/kmsg", "selftest procfs kmsg marker"), "proc kmsg readable");
+	check(file_contains("proc/logstats", "entries"), "proc logstats readable");
+	check(file_contains("proc/security", "effective"), "proc security readable");
+	check(file_contains("proc/audit", "allowed"), "proc audit readable");
+	check(file_contains("proc/limits", "ram_files"), "proc limits readable");
+	check(count_directory("proc") >= 13, "proc directory listing");
 }
 
 void run_user_tests()
@@ -312,6 +395,15 @@ Summary run(std::string_view suite)
 		}
 		if (matches_suite(suite, "devfs")) {
 			run_devfs_tests();
+		}
+		if (matches_suite(suite, "log")) {
+			run_log_tests();
+		}
+		if (matches_suite(suite, "security")) {
+			run_security_tests();
+		}
+		if (matches_suite(suite, "limits")) {
+			run_limit_tests();
 		}
 		if (matches_suite(suite, "procfs")) {
 			run_procfs_tests();

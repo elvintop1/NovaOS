@@ -9,33 +9,19 @@ It currently boots through GRUB using the Multiboot v1 header, enters a 32-bit k
 - `boot/boot.S`: CPU entry point, Multiboot header, and kernel stack.
 - `boot/interrupts.S`: GDT/IDT loading helpers, paging register helpers, TLB flush, context switch, and early exception stubs.
 - `include/quantos/*.hpp`: Kernel headers.
-- `src/kernel.cpp`: Kernel entry and initialization flow.
-- `src/terminal.cpp`: VGA text terminal.
-- `src/memory.cpp`: Multiboot memory detection, physical frame bitmap, and kernel heap allocator.
-- `src/paging.cpp`: 4 KiB page tables, identity paging, virtual map/unmap, and address translation.
-- `src/cxx.cpp`: Minimal C++ runtime hooks for `new` and `delete`.
-- `src/runtime.cpp`: C++ global constructor runner.
-- `src/selftest.cpp`: In-kernel regression tests for boot, VFS, devfs, procfs, users, tasks, and syscalls.
-- `src/string.cpp`: Minimal `memcpy`, `memset`, `memmove`, `memcmp`, and `strlen`.
-- `src/panic.cpp`: Kernel panic path.
-- `src/cpu.cpp`: CPU halt and reboot helpers.
-- `src/serial.cpp`: COM1 serial logging.
-- `src/boot.cpp`: Captures Multiboot bootloader metadata.
-- `src/initrd.cpp`: Parses the GRUB-loaded ustar initrd module.
-- `src/user.cpp`: Tiny multi-user session table with root/user/guest identities.
-- `src/vfs.cpp`: Initrd-backed VFS with writable ramfs files/directories, Unix-style mode bits, devfs device files, and read-only procfs pseudo-files.
-- `src/rtc.cpp`: CMOS RTC date/time reader.
-- `src/gdt.cpp`: Global Descriptor Table setup.
-- `src/idt.cpp`: Interrupt Descriptor Table setup, CPU exception diagnostics, and IRQ dispatch.
-- `src/pic.cpp`: Programmable Interrupt Controller setup.
-- `src/timer.cpp`: Programmable Interval Timer driver.
-- `src/task.cpp`: Fixed-size kernel task table, cooperative kernel threads, and priority-aware scheduling.
-- `src/syscall.cpp`: Early `int 0x80` syscall ABI for kernel services.
-- `src/keyboard.cpp`: Early PS/2 keyboard driver.
-- `src/shell.cpp`: Tiny fixed-buffer kernel command shell.
+- `src/arch/x86`: Multiboot metadata capture, CPU helpers, GDT, IDT, PIC, PIT, and RTC.
+- `src/core`: Kernel entry, panic path, and kernel event log.
+- `src/drivers`: VGA terminal, COM1 serial, and PS/2 keyboard.
+- `src/fs`: Initrd parser, VFS, ramfs overlay, devfs, and procfs.
+- `src/lib`: Freestanding C++ runtime hooks and libc string/memory primitives.
+- `src/memory`: Physical frame allocator, kernel heap, and paging.
+- `src/process`: User/session table, task scheduler, and `int 0x80` syscall ABI.
+- `src/security`: Capability checks, session capability masks, security audit counters, and resource quotas.
+- `src/shell`: Tiny fixed-buffer kernel command shell.
+- `src/test`: In-kernel regression tests for boot, VFS, devfs, log, security, resource limits, procfs, users, tasks, and syscalls.
 - `linker.ld`: Places the kernel at 1 MiB and defines the ELF layout.
 - `boot/grub/grub.cfg`: GRUB menu entry.
-- `Makefile`: Builds the kernel, ISO image, and QEMU run target.
+- `Makefile`: Builds the kernel recursively from `src/**/*.cpp`, then creates the ISO and QEMU run targets.
 
 ## Build on WSL/Linux
 
@@ -116,7 +102,7 @@ To run a short boot smoke test:
 .\scripts\smoke.ps1
 ```
 
-To run the full automated test path, including legacy-name scan, ELF/Multiboot checks, a selftest ISO, QEMU boot, and 68 in-kernel checks:
+To run the full automated test path, including legacy-name scan, ELF/Multiboot checks, a selftest ISO, QEMU boot, and 97 in-kernel checks:
 
 ```powershell
 .\scripts\test.ps1
@@ -141,6 +127,13 @@ After boot, type commands directly into the QEMU window:
 - `id`: show current uid/gid.
 - `users`: list built-in accounts.
 - `login user`: switch to the regular user session.
+- `caps`: show base and effective security capabilities.
+- `capcheck task-manage`: audit-check one capability.
+- `capdrop log-write`: drop a capability from the current session.
+- `capreset`: restore the current session's base capabilities.
+- `audit`: show allow/deny audit counters and last decision.
+- `limits`: show per-user ramfs/task resource usage and limits.
+- `limitset guest ram-bytes 256`: change a local user's resource limit as root.
 - `pwd`: show the current directory.
 - `cd /docs`: change the current directory.
 - `cd /home/user`: enter the regular user's home directory.
@@ -149,14 +142,24 @@ After boot, type commands directly into the QEMU window:
 - `sysinfo`: show CPU, RAM, paging, VFS, and uptime summary.
 - `systeminfo`: Windows-style alias for `sysinfo`.
 - `hostname`: print the QuantOS host name.
+- `layout`: show the kernel source/module layout.
 - `sysctl -a`: BSD/macOS-style kernel settings summary.
 - `sw_vers`: macOS-style product version summary.
 - `devices`: list devfs entries.
+- `dmesg`: show the kernel event log.
+- `log warn message`: write a kernel event log entry.
 - `cat /dev/random`: print a random device sample.
 - `cat /dev/uptime`: read uptime through devfs.
+- `write /dev/kmsg hello`: write into the kernel event log through devfs.
+- `cat /dev/audit`: read compact security audit state through devfs.
 - `write /dev/console hello`: write through a console device.
 - `copy motd.txt /dev/null`: discard output through a Unix/Windows-style null device.
 - `proc`: list procfs entries.
+- `cat /proc/kmsg`: read the kernel event log through procfs.
+- `cat /proc/logstats`: read log counters through procfs.
+- `cat /proc/security`: read current user capability state.
+- `cat /proc/audit`: read security audit counters through procfs.
+- `cat /proc/limits`: read current user resource quota state.
 - `cat /proc/users`: print built-in accounts and the current session.
 - `cat /proc/tasks`: print the dynamic task table through procfs.
 - `cat /proc/meminfo`: print dynamic memory statistics through procfs.

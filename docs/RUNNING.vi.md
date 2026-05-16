@@ -141,6 +141,13 @@ whoami
 id
 users
 login user
+caps
+capcheck task-manage
+capdrop log-write
+capreset
+audit
+limits
+limitset guest ram-bytes 256
 pwd
 cd /docs
 cd /home/user
@@ -153,17 +160,27 @@ cpu
 sysinfo
 systeminfo
 hostname
+layout
 sysctl -a
 sw_vers
 devices
+dmesg
+log info hello-from-kernel-log
 ls /dev
 cat /dev/random
 cat /dev/uptime
+cat /dev/audit
+write /dev/kmsg hello-from-dev-kmsg
 write /dev/console hello-from-devfs
 copy motd.txt /dev/null
 proc
 proc tasks
 ls /proc
+cat /proc/kmsg
+cat /proc/logstats
+cat /proc/security
+cat /proc/audit
+cat /proc/limits
 cat /proc/meminfo
 cat /proc/tasks
 cat /proc/users

@@ -4,9 +4,12 @@
 #include "quantos/idt.hpp"
 #include "quantos/initrd.hpp"
 #include "quantos/keyboard.hpp"
+#include "quantos/log.hpp"
 #include "quantos/memory.hpp"
 #include "quantos/paging.hpp"
+#include "quantos/resource.hpp"
 #include "quantos/runtime.hpp"
+#include "quantos/security.hpp"
 #include "quantos/selftest.hpp"
 #include "quantos/serial.hpp"
 #include "quantos/shell.hpp"
@@ -21,10 +24,13 @@ extern "C" void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_ad
 	quantos::runtime::initialize();
 	quantos::terminal::initialize();
 	quantos::serial::initialize();
-	quantos::serial::write("QuantOS serial log online\n");
+	quantos::log::initialize();
+	quantos::log::info("QuantOS kernel log online");
 	quantos::boot::initialize(multiboot_magic, multiboot_info_addr);
 	quantos::cpu::initialize();
 	quantos::user::initialize();
+	quantos::security::initialize();
+	quantos::resource::initialize();
 
 	quantos::terminal::write_line("QuantOS kernel started.");
 	quantos::terminal::write_line("Hello from freestanding C++!");
@@ -34,7 +40,7 @@ extern "C" void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_ad
 
 	quantos::gdt::initialize();
 	quantos::terminal::write_line("[ok] GDT loaded");
-	quantos::serial::write("[ok] GDT loaded\n");
+	quantos::log::info("[ok] GDT loaded");
 
 	quantos::memory::initialize(multiboot_magic, multiboot_info_addr);
 	quantos::terminal::write("[ok] Memory: ");
@@ -50,36 +56,36 @@ extern "C" void kernel_main(uint32_t multiboot_magic, uint32_t multiboot_info_ad
 	quantos::terminal::write("[ok] 4 KiB paging enabled, identity mapped ");
 	quantos::terminal::write_uint(quantos::paging::mapped_mebibytes());
 	quantos::terminal::write_line(" MiB");
-	quantos::serial::write("[ok] Paging enabled\n");
+	quantos::log::info("[ok] Paging enabled");
 
 	quantos::initrd::initialize();
 	quantos::terminal::write("[ok] Initrd files: ");
 	quantos::terminal::write_uint(quantos::initrd::file_count());
 	quantos::terminal::write_line("");
-	quantos::serial::write("[ok] Initrd parsed\n");
+	quantos::log::info("[ok] Initrd parsed");
 
 	quantos::vfs::initialize();
 	quantos::terminal::write("[ok] VFS root: ");
 	quantos::terminal::write(quantos::vfs::root_source());
 	quantos::terminal::write_line("");
-	quantos::serial::write("[ok] VFS mounted\n");
+	quantos::log::info("[ok] VFS mounted");
 
 	quantos::idt::initialize();
 	quantos::terminal::write_line("[ok] IDT loaded");
-	quantos::serial::write("[ok] IDT loaded\n");
+	quantos::log::info("[ok] IDT loaded");
 
 	constexpr uint32_t timer_hz = 100;
 	quantos::task::initialize(timer_hz);
 	quantos::terminal::write_line("[ok] Task manager online");
-	quantos::serial::write("[ok] Task manager online\n");
+	quantos::log::info("[ok] Task manager online");
 
 	quantos::timer::initialize(timer_hz);
 	quantos::terminal::write_line("[ok] PIT timer enabled");
-	quantos::serial::write("[ok] PIT timer enabled\n");
+	quantos::log::info("[ok] PIT timer enabled");
 
 	quantos::keyboard::initialize();
 	quantos::terminal::write_line("[ok] Keyboard enabled");
-	quantos::serial::write("[ok] Keyboard enabled\n");
+	quantos::log::info("[ok] Keyboard enabled");
 
 	if (quantos::boot::has_argument("selftest")) {
 		quantos::terminal::write_line("");

@@ -19,9 +19,9 @@ ASFLAGS := -m32 -ffreestanding -fno-pie -x assembler-with-cpp
 LDFLAGS := -m32 -ffreestanding -nostdlib -no-pie -T linker.ld -Wl,--build-id=none
 LIBS := -lgcc
 
-CPP_SOURCES := $(wildcard src/*.cpp)
+CPP_SOURCES := $(shell find src -type f -name '*.cpp' 2>/dev/null)
 ASM_SOURCES := $(wildcard boot/*.S)
-OBJECTS := $(patsubst src/%.cpp,$(BUILD_DIR)/src/%.o,$(CPP_SOURCES)) \
+OBJECTS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(CPP_SOURCES)) \
 	$(patsubst boot/%.S,$(BUILD_DIR)/boot/%.o,$(ASM_SOURCES))
 
 .PHONY: all iso run run-serial run-headless run-debug docker-image docker-iso docker-run clean check-env check-toolchain
@@ -79,7 +79,7 @@ $(INITRD): $(shell find initrd -type f 2>/dev/null)
 	@mkdir -p $(BUILD_DIR)
 	tar --format=ustar --owner=0 --group=0 --numeric-owner -C initrd -cf $(INITRD) .
 
-$(BUILD_DIR)/src/%.o: src/%.cpp | check-toolchain
+$(BUILD_DIR)/%.o: %.cpp | check-toolchain
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 

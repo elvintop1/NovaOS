@@ -1,11 +1,14 @@
 #include "quantos/boot.hpp"
 #include "quantos/cpu.hpp"
 #include "quantos/initrd.hpp"
+#include "quantos/log.hpp"
 #include "quantos/shell.hpp"
 #include "quantos/memory.hpp"
 #include "quantos/panic.hpp"
 #include "quantos/paging.hpp"
+#include "quantos/resource.hpp"
 #include "quantos/rtc.hpp"
+#include "quantos/security.hpp"
 #include "quantos/selftest.hpp"
 #include "quantos/serial.hpp"
 #include "quantos/syscall.hpp"
@@ -467,6 +470,13 @@ void command_whoami(std::string_view args);
 void command_id(std::string_view args);
 void command_login(std::string_view args);
 void command_users(std::string_view args);
+void command_caps(std::string_view args);
+void command_capcheck(std::string_view args);
+void command_capdrop(std::string_view args);
+void command_capreset(std::string_view args);
+void command_audit(std::string_view args);
+void command_limits(std::string_view args);
+void command_limitset(std::string_view args);
 void command_pwd(std::string_view args);
 void command_cd(std::string_view args);
 void command_mem(std::string_view args);
@@ -498,10 +508,13 @@ void command_cpu(std::string_view args);
 void command_sysinfo(std::string_view args);
 void command_systeminfo(std::string_view args);
 void command_hostname(std::string_view args);
+void command_layout(std::string_view args);
 void command_sysctl(std::string_view args);
 void command_sw_vers(std::string_view args);
 void command_devices(std::string_view args);
 void command_proc(std::string_view args);
+void command_dmesg(std::string_view args);
+void command_log(std::string_view args);
 void command_ps(std::string_view args);
 void command_tasklist(std::string_view args);
 void command_jobs(std::string_view args);
@@ -548,6 +561,13 @@ constexpr Command kCommands[] {
 	{"id", "show current uid/gid", command_id},
 	{"login", "switch session user: login <root|user|guest>", command_login},
 	{"users", "list local accounts", command_users},
+	{"caps", "show current security capabilities", command_caps},
+	{"capcheck", "audit a capability check: capcheck <capability>", command_capcheck},
+	{"capdrop", "drop current session capability: capdrop <capability>", command_capdrop},
+	{"capreset", "reset current session capabilities", command_capreset},
+	{"audit", "show security audit summary", command_audit},
+	{"limits", "show current resource limits", command_limits},
+	{"limitset", "set user resource limit: limitset <user> <kind> <value>", command_limitset},
 	{"pwd", "show current directory", command_pwd},
 	{"cd", "change directory: cd <path>", command_cd},
 	{"boot", "show Multiboot bootloader information", command_boot},
@@ -555,10 +575,13 @@ constexpr Command kCommands[] {
 	{"sysinfo", "show kernel system summary", command_sysinfo},
 	{"systeminfo", "Windows-style alias for sysinfo", command_systeminfo},
 	{"hostname", "show kernel hostname", command_hostname},
+	{"layout", "show kernel source/module layout", command_layout},
 	{"sysctl", "BSD/macOS-style kernel settings: sysctl [-a|key]", command_sysctl},
 	{"sw_vers", "macOS-style product version summary", command_sw_vers},
 	{"devices", "list devfs or print a device: devices [name]", command_devices},
 	{"proc", "list procfs or print procfs file: proc [name]", command_proc},
+	{"dmesg", "show or clear kernel event log: dmesg [-c]", command_dmesg},
+	{"log", "write kernel log entry: log <debug|info|warn|error> <message>", command_log},
 	{"ps", "list kernel tasks", command_ps},
 	{"tasklist", "Windows-style alias for ps", command_tasklist},
 	{"jobs", "shell-style alias for ps", command_jobs},
@@ -618,7 +641,7 @@ constexpr Command kCommands[] {
 	{"newtest", "exercise C++ new[] and delete[]: newtest [count]", command_newtest},
 	{"serial", "write a test message to COM1", command_serial},
 	{"echo", "print arguments back to the terminal", command_echo},
-	{"selftest", "run kernel tests: selftest [all|boot|vfs|devfs|procfs|users|tasks|syscall]", command_selftest},
+	{"selftest", "run kernel tests: selftest [all|boot|vfs|devfs|log|security|limits|procfs|users|tasks|syscall]", command_selftest},
 	{"panic", "test the kernel panic path", command_panic},
 	{"halt", "stop the CPU", command_halt},
 	{"reboot", "restart through the keyboard controller", command_reboot},
@@ -678,9 +701,8 @@ void command_login(std::string_view args)
 		return;
 	}
 
-	if (!user::login(name)) {
-		terminal::write("unknown user: ");
-		terminal::write_line(name);
+	if (!security::switch_user(name)) {
+		terminal::write_line("login failed; unknown user or missing user-switch capability");
 		return;
 	}
 
@@ -718,6 +740,111 @@ void command_users(std::string_view args)
 		}
 		terminal::write_line("");
 	}
+}
+
+void print_capabilities(uint32_t mask)
+{
+	uint32_t printed = 0;
+	for (uint32_t i = 0; i < security::capability_count(); ++i) {
+		const security::Capability capability = security::capability_at(i);
+		if ((mask & static_cast<uint32_t>(capability)) == 0) {
+			continue;
+		}
+		if (printed != 0) {
+			terminal::write(",");
+		}
+		terminal::write(security::name(capability));
+		++printed;
+	}
+	if (printed == 0) {
+		terminal::write("(none)");
+	}
+}
+
+void command_caps(std::string_view args)
+{
+	if (!trim_left(args).empty()) {
+		terminal::write_line("usage: caps");
+		return;
+	}
+
+	terminal::write("user=");
+	terminal::write(user::current().name);
+	terminal::write(" base=");
+	print_capabilities(security::base_mask());
+	terminal::write(" effective=");
+	print_capabilities(security::current_mask());
+	terminal::write_line("");
+}
+
+void command_capcheck(std::string_view args)
+{
+	args = trim_left(args);
+	security::Capability capability {};
+	if (args.empty() || !rest_after_token(args).empty() || !security::parse_capability(first_token(args), capability)) {
+		terminal::write_line("usage: capcheck <inspect|file-write|device-write|log-write|task-manage|user-switch|system-admin>");
+		return;
+	}
+
+	const bool ok = security::require(capability, "shell.capcheck", security::name(capability));
+	terminal::write(security::name(capability));
+	terminal::write(": ");
+	terminal::write_line(ok ? "allowed" : "denied");
+}
+
+void command_capdrop(std::string_view args)
+{
+	args = trim_left(args);
+	security::Capability capability {};
+	if (args.empty() || !rest_after_token(args).empty() || !security::parse_capability(first_token(args), capability)) {
+		terminal::write_line("usage: capdrop <capability>");
+		return;
+	}
+
+	if (!security::drop(capability)) {
+		terminal::write_line("capability was not present");
+		return;
+	}
+	terminal::write("dropped ");
+	terminal::write_line(security::name(capability));
+}
+
+void command_capreset(std::string_view args)
+{
+	if (!trim_left(args).empty()) {
+		terminal::write_line("usage: capreset");
+		return;
+	}
+	security::reset();
+	terminal::write_line("capabilities reset");
+}
+
+void command_audit(std::string_view args)
+{
+	if (!trim_left(args).empty()) {
+		terminal::write_line("usage: audit");
+		return;
+	}
+
+	terminal::write("allowed=");
+	terminal::write_uint(security::allow_count());
+	terminal::write(", denied=");
+	terminal::write_uint(security::deny_count());
+	terminal::write(", last=");
+	terminal::write(security::last_decision());
+	terminal::write(" action=");
+	terminal::write(security::last_action());
+	terminal::write(" target=");
+	terminal::write_line(security::last_target());
+}
+
+void command_limits(std::string_view args)
+{
+	if (!trim_left(args).empty()) {
+		terminal::write_line("usage: limits");
+		return;
+	}
+	command_cat("/proc/limits");
 }
 
 void command_pwd(std::string_view)
@@ -989,6 +1116,46 @@ bool resolve_uid(std::string_view text, uint32_t& uid, uint32_t& gid)
 	}
 	gid = uid;
 	return true;
+}
+
+void command_limitset(std::string_view args)
+{
+	args = trim_left(args);
+	const std::string_view owner_text = first_token(args);
+	std::string_view rest = rest_after_token(args);
+	const std::string_view kind_text = first_token(rest);
+	rest = rest_after_token(rest);
+	const std::string_view value_text = first_token(rest);
+	rest = rest_after_token(rest);
+
+	uint32_t uid = 0;
+	uint32_t gid = 0;
+	uint32_t value = 0;
+	resource::Kind kind {};
+	if (owner_text.empty()
+		|| kind_text.empty()
+		|| value_text.empty()
+		|| !rest.empty()
+		|| !resolve_uid(owner_text, uid, gid)
+		|| !resource::parse_kind(kind_text, kind)
+		|| !parse_uint(value_text, value)) {
+		terminal::write_line("usage: limitset <root|user|guest|uid> <ram-files|ram-dirs|ram-bytes|tasks> <value>");
+		return;
+	}
+
+	(void)gid;
+	if (!resource::set_limit(uid, kind, value)) {
+		terminal::write_line("limitset failed; requires system-admin capability and a known local user");
+		return;
+	}
+
+	terminal::write("limit updated for uid ");
+	terminal::write_uint(uid);
+	terminal::write(" ");
+	terminal::write(resource::name(kind));
+	terminal::write("=");
+	terminal::write_uint(value);
+	terminal::write_line("");
 }
 
 void command_chown(std::string_view args)
@@ -1415,6 +1582,25 @@ void command_hostname(std::string_view args)
 	terminal::write_line("quantos");
 }
 
+void command_layout(std::string_view args)
+{
+	if (!trim_left(args).empty()) {
+		terminal::write_line("usage: layout");
+		return;
+	}
+
+	terminal::write_line("arch/x86: boot metadata, CPU, GDT, IDT, PIC, PIT, RTC");
+	terminal::write_line("core: kernel entry, panic path, kernel event log");
+	terminal::write_line("drivers: VGA terminal, COM1 serial, PS/2 keyboard");
+	terminal::write_line("fs: initrd, VFS, ramfs, devfs, procfs");
+	terminal::write_line("lib: freestanding C++ runtime and string primitives");
+	terminal::write_line("memory: physical frames, heap, paging");
+	terminal::write_line("process: users, tasks, syscall ABI");
+	terminal::write_line("security: capabilities, audit policy, resource limits");
+	terminal::write_line("shell: command surface");
+	terminal::write_line("test: in-kernel regression suites");
+}
+
 void print_sysctl_value(std::string_view key)
 {
 	const auto& mem = memory::info();
@@ -1428,10 +1614,14 @@ void print_sysctl_value(std::string_view key)
 		terminal::write_line("cooperative-priority-threads");
 	} else if (key == "kern.user") {
 		terminal::write_line(user::current().name);
+	} else if (key == "kern.layout") {
+		terminal::write_line("arch/x86,core,drivers,fs,lib,memory,process,security,shell,test");
 	} else if (key == "security.model") {
-		terminal::write_line("unix-mode-bits");
+		terminal::write_line("capability+unix-mode-bits");
+	} else if (key == "resource.model") {
+		terminal::write_line("per-user-ramfs-and-task-quotas");
 	} else if (key == "vfs.filesystems") {
-		terminal::write_line("initrd,ramfs,devfs,procfs");
+		terminal::write_line("initrd,ramfs,devfs,procfs,securityfs,resourcefs");
 	} else if (key == "kern.boottime_ticks") {
 		terminal::write_uint(timer::ticks());
 		terminal::write_line("");
@@ -1457,7 +1647,9 @@ void command_sysctl(std::string_view args)
 			"kern.hostname",
 			"kern.sched",
 			"kern.user",
+			"kern.layout",
 			"security.model",
+			"resource.model",
 			"vfs.filesystems",
 			"kern.boottime_ticks",
 			"kern.tasks",
@@ -1579,10 +1771,54 @@ void command_proc(std::string_view args)
 	command_cat(std::string_view(absolute_path, path.size() + 1));
 }
 
+void command_dmesg(std::string_view args)
+{
+	args = trim_left(args);
+	if (args == "-c") {
+		log::clear();
+		terminal::write_line("kernel log cleared");
+		return;
+	}
+	if (!args.empty()) {
+		terminal::write_line("usage: dmesg [-c]");
+		return;
+	}
+
+	command_cat("/proc/kmsg");
+}
+
+void command_log(std::string_view args)
+{
+	args = trim_left(args);
+	const std::string_view level = first_token(args);
+	const std::string_view message = rest_after_token(args);
+	if (level.empty() || message.empty()) {
+		terminal::write_line("usage: log <debug|info|warn|error> <message>");
+		return;
+	}
+
+	if (level == "debug") {
+		log::debug(message);
+	} else if (level == "info") {
+		log::info(message);
+	} else if (level == "warn") {
+		log::warn(message);
+	} else if (level == "error") {
+		log::error(message);
+	} else {
+		terminal::write_line("usage: log <debug|info|warn|error> <message>");
+		return;
+	}
+
+	terminal::write_line("logged");
+}
+
 void print_task_row(const task::Task& item)
 {
 	terminal::write("pid=");
 	terminal::write_uint(item.pid);
+	terminal::write(" uid=");
+	terminal::write_uint(item.uid);
 	terminal::write(" state=");
 	terminal::write(task::state_name(item.state));
 	terminal::write(" program=");
@@ -1686,6 +1922,11 @@ void print_spawn_result(const task::SpawnResult& result)
 
 void command_run(std::string_view args)
 {
+	if (!security::require(security::Capability::TaskManage, "shell.run", "task")) {
+		terminal::write_line("run denied; missing task-manage capability");
+		return;
+	}
+
 	args = trim_left(args);
 	const std::string_view program = first_token(args);
 	if (program.empty()) {
@@ -1832,6 +2073,11 @@ bool parse_pid_arg(std::string_view args, uint32_t& pid)
 
 void command_nice(std::string_view args)
 {
+	if (!security::require(security::Capability::TaskManage, "shell.nice", "task")) {
+		terminal::write_line("nice denied; missing task-manage capability");
+		return;
+	}
+
 	args = trim_left(args);
 	uint32_t pid = 0;
 	uint32_t priority = 0;
@@ -1864,6 +2110,11 @@ void command_renice(std::string_view args)
 
 void command_kill(std::string_view args)
 {
+	if (!security::require(security::Capability::TaskManage, "shell.kill", "task")) {
+		terminal::write_line("kill denied; missing task-manage capability");
+		return;
+	}
+
 	uint32_t pid = 0;
 	if (!parse_pid_arg(args, pid)) {
 		terminal::write_line("usage: kill <pid>");
@@ -1887,6 +2138,11 @@ void command_taskkill(std::string_view args)
 
 void command_sleep(std::string_view args)
 {
+	if (!security::require(security::Capability::TaskManage, "shell.sleep", "task")) {
+		terminal::write_line("sleep denied; missing task-manage capability");
+		return;
+	}
+
 	args = trim_left(args);
 	uint32_t pid = 0;
 	uint32_t seconds = 0;
@@ -1913,6 +2169,11 @@ void command_sleep(std::string_view args)
 
 void command_reap(std::string_view args)
 {
+	if (!security::require(security::Capability::TaskManage, "shell.reap", "task")) {
+		terminal::write_line("reap denied; missing task-manage capability");
+		return;
+	}
+
 	if (!trim_left(args).empty()) {
 		terminal::write_line("usage: reap");
 		return;
@@ -1932,7 +2193,7 @@ void command_clear(std::string_view)
 void command_about(std::string_view)
 {
 	terminal::write_line("QuantOS: a tiny freestanding C++ kernel.");
-	terminal::write_line("Now includes users, permissions, ramfs, devfs, procfs, paging tools, priority kernel threads, and an int 0x80 syscall ABI.");
+	terminal::write_line("Now includes users, capabilities, resource limits, ramfs, devfs, procfs, paging tools, priority kernel threads, and an int 0x80 syscall ABI.");
 }
 
 void command_uname(std::string_view)
@@ -2505,7 +2766,7 @@ void command_selftest(std::string_view args)
 	args = trim_left(args);
 	const std::string_view suite = first_token(args);
 	if (!rest_after_token(args).empty()) {
-		terminal::write_line("usage: selftest [all|boot|vfs|devfs|procfs|users|tasks|syscall]");
+		terminal::write_line("usage: selftest [all|boot|vfs|devfs|log|security|limits|procfs|users|tasks|syscall]");
 		return;
 	}
 

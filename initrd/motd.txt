@@ -9,6 +9,12 @@ whoami
 id
 users
 login user
+caps
+capcheck task-manage
+capdrop log-write
+capreset
+audit
+limits
 pwd
 cd /home/user
 cd /docs
@@ -27,13 +33,23 @@ cat /proc/users
 cat /proc/meminfo
 systeminfo
 hostname
+layout
 sysctl -a
 sw_vers
 devices
+dmesg
+log info hello-from-kernel-log
 cat /dev/random
 cat /dev/uptime
+cat /dev/audit
+write /dev/kmsg hello-from-dev-kmsg
 write /dev/console hello-from-devfs
 copy motd.txt /dev/null
+cat /proc/kmsg
+cat /proc/logstats
+cat /proc/security
+cat /proc/audit
+cat /proc/limits
 syscall getpid
 syscall uid
 syscall login guest

@@ -27,6 +27,8 @@ enum class Program : uint8_t {
 struct Task {
 	uint32_t pid;
 	uint32_t parent_pid;
+	uint32_t uid;
+	uint32_t gid;
 	State state;
 	Program program;
 	uint8_t priority;
@@ -66,6 +68,7 @@ const Task* find(uint32_t pid);
 const Task* task_at(uint32_t index);
 uint32_t max_tasks();
 uint32_t task_count();
+uint32_t task_count_for_uid(uint32_t uid);
 uint32_t runnable_count();
 uint32_t current_pid();
 uint32_t context_switches();
