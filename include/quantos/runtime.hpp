@@ -1,6 +1,6 @@
 #pragma once
 
-namespace nova::gdt {
+namespace quantos::runtime {
 void initialize();
 }
 

@@ -1,5 +1,5 @@
 param(
-	[string]$ImageName = "novaos-toolchain",
+	[string]$ImageName = "quantos-toolchain",
 	[switch]$UseLocal,
 	[switch]$UseWsl
 )
@@ -23,8 +23,15 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 	throw "Docker was not found. Run scripts/setup-docker.ps1 after installing Docker Desktop, or pass -UseWsl."
 }
 
+& "$PSScriptRoot\start-docker.ps1"
+
+$previous = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 docker image inspect $ImageName *> $null
-if ($LASTEXITCODE -ne 0) {
+$imageExists = $LASTEXITCODE -eq 0
+$ErrorActionPreference = $previous
+
+if (-not $imageExists) {
 	& "$PSScriptRoot\setup-docker.ps1" -ImageName $ImageName
 }
 

@@ -1,19 +1,65 @@
-Welcome to NovaOS.
+Welcome to QuantOS.
 
 This text came from the boot initrd, not from the kernel binary.
 Try these commands:
 
 help
+selftest all
+whoami
+id
+users
+login user
+pwd
+cd /home/user
+cd /docs
+dir
+ls -l
+type guide.txt
 heap
 heapcheck
+ps
+run demo
+top
+sched
+proc
+proc tasks
+cat /proc/users
+cat /proc/meminfo
+systeminfo
+hostname
+sysctl -a
+sw_vers
+devices
+cat /dev/random
+cat /dev/uptime
+write /dev/console hello-from-devfs
+copy motd.txt /dev/null
+syscall getpid
+syscall uid
+syscall login guest
+syscall login root
+syscall spawn counter 2
+reap
 ls
 ls docs
 cat motd.txt
 cat docs/guide.txt
+mkdir notes
+chmod 700 notes
+chown user notes
+cd notes
+touch today.txt
+write today.txt hello-from-QuantOS
+type today.txt
+cd /
+copy motd.txt notes/motd-copy.txt
+move notes/motd-copy.txt notes/readme.txt
+del notes/readme.txt
 alloc 256 64
 calloc 8 32
 allocs
 realloc 1 512
 free 1
 newtest 32
-
+uname
+ver

@@ -1,4 +1,3 @@
-NovaOS development initrd
-stage=kernel-foundation
-features=multiboot,gdt,idt,pic,pit,keyboard,serial,paging,heap,malloc,heapcheck,initrd
-
+QuantOS development initrd
+stage=selftest-multiuser-devfs-procfs-syscall
+features=multiboot,gdt,idt,pic,pit,keyboard,serial,paging,heap,malloc,heapcheck,selftest,initrd,vfs,ramfs,devfs,procfs,dev-null,dev-zero,dev-random,dev-console,cwd,mkdir,copy,move,users,uid,gid,mode-bits,chmod,chown,ls-long,task-table,pid,kernel-stacks,context-switch,yield,scheduler,ps,top,taskkill,hostname,systeminfo,sysctl,sw_vers,int80,syscall-abi

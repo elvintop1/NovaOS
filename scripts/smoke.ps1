@@ -1,5 +1,5 @@
 param(
-	[string]$ImageName = "novaos-toolchain",
+	[string]$ImageName = "quantos-toolchain",
 	[int]$Seconds = 8
 )
 
@@ -11,7 +11,7 @@ if ($LASTEXITCODE -ne 0) {
 	exit $LASTEXITCODE
 }
 
-docker run --rm -v "${Root}:/work" -w /work $ImageName sh -lc "timeout ${Seconds}s qemu-system-i386 -m 128M -cdrom build/novaos.iso -boot d -nographic -no-reboot"
+docker run --rm -v "${Root}:/work" -w /work $ImageName sh -lc "timeout ${Seconds}s qemu-system-i386 -m 128M -cdrom build/quantos.iso -boot d -nographic -no-reboot"
 $code = $LASTEXITCODE
 
 if ($code -eq 124) {

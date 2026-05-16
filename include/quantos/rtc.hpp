@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace nova::rtc {
+namespace quantos::rtc {
 struct DateTime {
 	uint8_t second;
 	uint8_t minute;

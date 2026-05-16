@@ -1,6 +1,6 @@
-#include "nova/terminal.hpp"
+#include "quantos/terminal.hpp"
 
-namespace nova::terminal {
+namespace quantos::terminal {
 namespace {
 constexpr size_t kVgaWidth = 80;
 constexpr size_t kVgaHeight = 25;

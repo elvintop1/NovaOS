@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <string_view>
 
-namespace nova::initrd {
+namespace quantos::initrd {
 struct File {
 	std::string_view name;
 	const uint8_t* data;

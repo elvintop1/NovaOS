@@ -1,8 +1,9 @@
-#include "nova/timer.hpp"
-#include "nova/pic.hpp"
-#include "nova/port.hpp"
+#include "quantos/timer.hpp"
+#include "quantos/pic.hpp"
+#include "quantos/port.hpp"
+#include "quantos/task.hpp"
 
-namespace nova::timer {
+namespace quantos::timer {
 namespace {
 volatile uint32_t tick_count = 0;
 uint32_t configured_frequency = 100;
@@ -43,5 +44,6 @@ uint32_t uptime_seconds()
 void on_tick()
 {
 	tick_count = tick_count + 1;
+	task::on_tick(tick_count);
 }
 }

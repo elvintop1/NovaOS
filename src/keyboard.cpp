@@ -1,13 +1,13 @@
-#include "nova/keyboard.hpp"
-#include "nova/pic.hpp"
-#include "nova/port.hpp"
-#include "nova/shell.hpp"
-#include "nova/terminal.hpp"
+#include "quantos/keyboard.hpp"
+#include "quantos/pic.hpp"
+#include "quantos/port.hpp"
+#include "quantos/shell.hpp"
+#include "quantos/terminal.hpp"
 
 #include <array>
 #include <stdint.h>
 
-namespace nova::keyboard {
+namespace quantos::keyboard {
 namespace {
 constexpr std::array<char, 128> kScancodeToAscii {{
 	0, 27, '1', '2', '3', '4', '5', '6',

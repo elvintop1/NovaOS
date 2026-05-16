@@ -1,6 +1,6 @@
 #pragma once
 
-namespace nova::runtime {
+namespace quantos::idt {
 void initialize();
 }
 

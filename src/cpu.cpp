@@ -1,7 +1,7 @@
-#include "nova/cpu.hpp"
-#include "nova/port.hpp"
+#include "quantos/cpu.hpp"
+#include "quantos/port.hpp"
 
-namespace nova::cpu {
+namespace quantos::cpu {
 namespace {
 Info cpu_info {};
 

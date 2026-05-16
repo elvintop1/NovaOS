@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace nova::pic {
+namespace quantos::pic {
 void remap();
 void set_mask(uint8_t irq);
 void clear_mask(uint8_t irq);

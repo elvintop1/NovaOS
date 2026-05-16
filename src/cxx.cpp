@@ -1,5 +1,5 @@
-#include "nova/memory.hpp"
-#include "nova/panic.hpp"
+#include "quantos/memory.hpp"
+#include "quantos/panic.hpp"
 
 #include <new>
 #include <stddef.h>
@@ -15,9 +15,9 @@ void* allocate_or_panic(size_t size, size_t alignment = 16)
 		size = 1;
 	}
 
-	void* pointer = nova::memory::allocate(size, alignment);
+	void* pointer = quantos::memory::allocate(size, alignment);
 	if (pointer == nullptr) {
-		nova::panic("kernel heap allocation failed");
+		quantos::panic("kernel heap allocation failed");
 	}
 	return pointer;
 }
@@ -27,28 +27,28 @@ void* allocate_nothrow(size_t size, size_t alignment = 16) noexcept
 	if (size == 0) {
 		size = 1;
 	}
-	return nova::memory::allocate(size, alignment);
+	return quantos::memory::allocate(size, alignment);
 }
 }
 
 extern "C" void* malloc(size_t size)
 {
-	return nova::memory::allocate(size);
+	return quantos::memory::allocate(size);
 }
 
 extern "C" void* calloc(size_t count, size_t size)
 {
-	return nova::memory::allocate_zeroed(count, size);
+	return quantos::memory::allocate_zeroed(count, size);
 }
 
 extern "C" void* realloc(void* pointer, size_t size)
 {
-	return nova::memory::reallocate(pointer, size);
+	return quantos::memory::reallocate(pointer, size);
 }
 
 extern "C" void free(void* pointer)
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void* operator new(size_t size)
@@ -93,62 +93,62 @@ void* operator new[](size_t size, std::align_val_t alignment, const std::nothrow
 
 void operator delete(void* pointer) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete(void* pointer, size_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer, size_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete(void* pointer, const std::nothrow_t&) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer, const std::nothrow_t&) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete(void* pointer, std::align_val_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer, std::align_val_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete(void* pointer, size_t, std::align_val_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer, size_t, std::align_val_t) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete(void* pointer, std::align_val_t, const std::nothrow_t&) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 void operator delete[](void* pointer, std::align_val_t, const std::nothrow_t&) noexcept
 {
-	nova::memory::deallocate(pointer);
+	quantos::memory::deallocate(pointer);
 }
 
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*)
@@ -158,12 +158,14 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*)
 
 extern "C" [[noreturn]] void __cxa_pure_virtual()
 {
-	nova::panic("pure virtual function call");
+	quantos::panic("pure virtual function call");
 }
 
 namespace std {
+const nothrow_t nothrow;
+
 [[noreturn]] void terminate() noexcept
 {
-	nova::panic("std::terminate");
+	quantos::panic("std::terminate");
 }
 }

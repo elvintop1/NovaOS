@@ -1,7 +1,7 @@
-#include "nova/rtc.hpp"
-#include "nova/port.hpp"
+#include "quantos/rtc.hpp"
+#include "quantos/port.hpp"
 
-namespace nova::rtc {
+namespace quantos::rtc {
 namespace {
 uint8_t read_register(uint8_t reg)
 {

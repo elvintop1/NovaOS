@@ -1,6 +1,6 @@
-# Cach build va chay NovaOS
+# Cach build va chay QuantOS
 
-NovaOS la kernel C++ 32-bit boot bang GRUB/Multiboot. Cach de chay de nhat la dung WSL/Linux de build ISO, roi chay bang QEMU hoac gan ISO vao may ao.
+QuantOS la kernel C++ 32-bit boot bang GRUB/Multiboot. Cach de chay de nhat la dung WSL/Linux de build ISO, roi chay bang QEMU hoac gan ISO vao may ao.
 
 ## 1. Cai cong cu trong WSL
 
@@ -54,7 +54,7 @@ wsl make iso
 File ISO se nam tai:
 
 ```text
-build/novaos.iso
+build/quantos.iso
 ```
 
 ## 3. Chay bang QEMU
@@ -68,7 +68,7 @@ make run
 Hoac chay truc tiep:
 
 ```sh
-qemu-system-i386 -m 128M -cdrom build/novaos.iso
+qemu-system-i386 -m 128M -cdrom build/quantos.iso
 ```
 
 Neu muon xem serial log tren terminal:
@@ -80,19 +80,25 @@ make run-serial
 Lenh nay tuong duong:
 
 ```sh
-qemu-system-i386 -m 128M -cdrom build/novaos.iso -serial stdio
+qemu-system-i386 -m 128M -cdrom build/quantos.iso -serial stdio
 ```
 
 Chay headless trong Docker:
 
 ```powershell
-docker run --rm -it -v "${PWD}:/work" -w /work novaos-toolchain make run-headless
+docker run --rm -it -v "${PWD}:/work" -w /work quantos-toolchain make run-headless
 ```
 
 Smoke test ngan:
 
 ```powershell
 .\scripts\smoke.ps1
+```
+
+Full regression test: build ISO, quet ten cu, kiem tra ELF32/Multiboot, tao ISO selftest, boot QEMU headless, va doi `SELFTEST PASS` tren serial:
+
+```powershell
+.\scripts\test.ps1
 ```
 
 Neu muon debug bang GDB:
@@ -112,7 +118,7 @@ QEMU se dung o lenh dau tien va mo cong GDB tai `localhost:1234`.
 5. RAM: `128 MB` hoac cao hon.
 6. Khong can tao hard disk o giai doan hien tai.
 7. Vao `Settings -> Storage`.
-8. Gan file `build/novaos.iso` vao Optical Drive.
+8. Gan file `build/quantos.iso` vao Optical Drive.
 9. Start may ao.
 
 ## 5. Chay tren VMware
@@ -121,18 +127,67 @@ QEMU se dung o lenh dau tien va mo cong GDB tai `localhost:1234`.
 2. Tao VM moi theo che do custom.
 3. Guest OS: `Other`.
 4. Version: `Other 32-bit`.
-5. Gan `build/novaos.iso` vao CD/DVD.
+5. Gan `build/quantos.iso` vao CD/DVD.
 6. Power on VM.
 
-## 6. Lenh trong NovaOS
+## 6. Lenh trong QuantOS
 
 Sau khi boot, go truc tiep vao cua so QEMU/VM:
 
 ```text
 help
+selftest all
+whoami
+id
+users
+login user
+pwd
+cd /docs
+cd /home/user
+dir
+ls -l
+type guide.txt
+cd /
 boot
 cpu
 sysinfo
+systeminfo
+hostname
+sysctl -a
+sw_vers
+devices
+ls /dev
+cat /dev/random
+cat /dev/uptime
+write /dev/console hello-from-devfs
+copy motd.txt /dev/null
+proc
+proc tasks
+ls /proc
+cat /proc/meminfo
+cat /proc/tasks
+cat /proc/users
+ps
+tasklist
+run demo
+top
+sched
+nice 2 20
+renice 2 5
+syscall getpid
+syscall uptime
+syscall uid
+syscall gid
+syscall login guest
+syscall login root
+syscall spawn counter 2
+syscall taskcount
+syscall priority 2
+syscall setpriority 2 20
+sleep 2 2
+kill 2
+taskkill /pid 3
+reap
 mem
 heap
 heapcheck
@@ -143,12 +198,35 @@ cat docs/guide.txt
 stat motd.txt
 stat docs
 mounts
+mkdir notes
+chmod 700 notes
+chown user notes
+touch notes/today.txt
+write note.txt hello
+append note.txt world
+cat note.txt
+cp motd.txt notes/motd-copy.txt
+copy motd.txt notes/motd-copy-2.txt
+mv notes/motd-copy.txt notes/readme.txt
+move notes/motd-copy-2.txt notes/readme-2.txt
+rm note.txt
+del notes/readme.txt
+del notes/readme-2.txt
+del notes/today.txt
+rmdir notes
+ramfs
 frames
 frame
 paging
+vaddr 0x100000
+vmaptest
+vaddr 0x40000000
+vmap 0x40001000 <phys-frame-from-frame>
+vunmap 0x40000000
 ticks
 uptime
 time
+date
 alloc
 alloc 256
 alloc 256 64
@@ -162,6 +240,8 @@ serial
 echo xin chao
 clear
 about
+uname
+ver
 panic test
 halt
 reboot

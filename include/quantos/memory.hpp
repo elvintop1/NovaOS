@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace nova::memory {
+namespace quantos::memory {
 struct Info {
 	uint32_t lower_kib;
 	uint32_t upper_kib;

@@ -1,6 +1,6 @@
-#include "nova/runtime.hpp"
+#include "quantos/runtime.hpp"
 
-namespace nova::runtime {
+namespace quantos::runtime {
 namespace {
 using Constructor = void (*)();
 }

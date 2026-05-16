@@ -3,10 +3,10 @@ BUILD_DIR := build
 ISO_DIR := $(BUILD_DIR)/iso
 KERNEL := $(BUILD_DIR)/kernel.elf
 INITRD := $(BUILD_DIR)/initrd.tar
-ISO := $(BUILD_DIR)/novaos.iso
+ISO := $(BUILD_DIR)/quantos.iso
 QEMU := qemu-system-i386
 QEMU_MEMORY ?= 128M
-DOCKER_IMAGE ?= novaos-toolchain
+DOCKER_IMAGE ?= quantos-toolchain
 
 CXX := g++
 AS := g++
@@ -24,7 +24,7 @@ ASM_SOURCES := $(wildcard boot/*.S)
 OBJECTS := $(patsubst src/%.cpp,$(BUILD_DIR)/src/%.o,$(CPP_SOURCES)) \
 	$(patsubst boot/%.S,$(BUILD_DIR)/boot/%.o,$(ASM_SOURCES))
 
-.PHONY: all iso run run-serial run-headless run-debug docker-image docker-iso docker-run clean check-env
+.PHONY: all iso run run-serial run-headless run-debug docker-image docker-iso docker-run clean check-env check-toolchain
 
 all: $(KERNEL)
 
@@ -53,24 +53,37 @@ docker-run:
 
 check-env:
 	@command -v $(CXX) >/dev/null || (echo "Missing g++"; exit 1)
+	@$(MAKE) --no-print-directory check-toolchain
 	@command -v tar >/dev/null || (echo "Missing tar"; exit 1)
 	@command -v grub-mkrescue >/dev/null || (echo "Missing grub-mkrescue"; exit 1)
 	@command -v xorriso >/dev/null || (echo "Missing xorriso"; exit 1)
 	@command -v $(QEMU) >/dev/null || (echo "Missing $(QEMU)"; exit 1)
 	@echo "Toolchain looks ready."
 
-$(KERNEL): $(OBJECTS) linker.ld
+check-toolchain:
+	@triple="$$( $(CXX) -dumpmachine 2>/dev/null || true )"; \
+	case "$$triple" in \
+		*mingw*|*cygwin*|*windows*) \
+			echo "Unsupported compiler target: $$triple"; \
+			echo "QuantOS must be built with a Linux/ELF freestanding toolchain."; \
+			echo "From PowerShell, use: .\\scripts\\build.ps1"; \
+			echo "Or use WSL/Linux: make iso"; \
+			exit 1; \
+			;; \
+	esac
+
+$(KERNEL): $(OBJECTS) linker.ld | check-toolchain
 	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(LIBS)
 
 $(INITRD): $(shell find initrd -type f 2>/dev/null)
 	@mkdir -p $(BUILD_DIR)
 	tar --format=ustar --owner=0 --group=0 --numeric-owner -C initrd -cf $(INITRD) .
 
-$(BUILD_DIR)/src/%.o: src/%.cpp
+$(BUILD_DIR)/src/%.o: src/%.cpp | check-toolchain
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/boot/%.o: boot/%.S
+$(BUILD_DIR)/boot/%.o: boot/%.S | check-toolchain
 	@mkdir -p $(dir $@)
 	$(AS) $(ASFLAGS) -c $< -o $@
 

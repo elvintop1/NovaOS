@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace nova::cpu {
+namespace quantos::cpu {
 struct Info {
 	char vendor[13];
 	uint32_t features_edx;

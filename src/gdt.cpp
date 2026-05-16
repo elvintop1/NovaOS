@@ -1,8 +1,8 @@
-#include "nova/gdt.hpp"
+#include "quantos/gdt.hpp"
 
 #include <stdint.h>
 
-namespace nova::gdt {
+namespace quantos::gdt {
 namespace {
 struct [[gnu::packed]] Entry {
 	uint16_t limit_low;

@@ -1,7 +1,7 @@
-#include "nova/serial.hpp"
-#include "nova/port.hpp"
+#include "quantos/serial.hpp"
+#include "quantos/port.hpp"
 
-namespace nova::serial {
+namespace quantos::serial {
 namespace {
 constexpr uint16_t kCom1 = 0x3F8;
 bool ready = false;

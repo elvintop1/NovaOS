@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace nova {
+namespace quantos {
 [[noreturn]] void panic(std::string_view message);
 }
 

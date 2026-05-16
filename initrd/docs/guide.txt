@@ -1,25 +1,112 @@
-NovaOS initrd guide
+QuantOS initrd guide
 ===================
 
 The initrd is a small ustar archive loaded by GRUB as a Multiboot module.
-NovaOS parses it at boot and exposes the files through shell commands.
+QuantOS parses it at boot and exposes the files through shell commands.
 
 Current filesystem commands:
 
+selftest all
+whoami
+id
+users
+login user
+pwd
+cd /docs
+cd /home/user
+cd /
 ls
+ls -l
+dir
 ls docs
 stat <path>
 cat <path>
+type <path>
 mounts
+mkdir notes
+chmod 700 notes
+chown user notes
+rmdir notes
+touch note.txt
+write note.txt hello
+append note.txt world
+cat note.txt
+cp motd.txt note-copy.txt
+copy motd.txt note-copy.txt
+mv note-copy.txt renamed.txt
+move renamed.txt final.txt
+rm note.txt
+del final.txt
+ramfs
+
+Task/process commands:
+
+These demo tasks run as cooperative kernel threads with their own stacks.
+
+ps
+tasklist
+jobs
+run counter
+run demo
+top
+sched
+nice 2 20
+renice 2 5
+sleep 2 2
+kill 2
+taskkill /pid 3
+reap
+
+Syscall ABI commands:
+
+syscall getpid
+syscall uptime
+syscall uid
+syscall gid
+syscall login guest
+syscall spawn counter 2
+syscall taskcount
+syscall priority 2
+syscall setpriority 2 20
+syscall reap
 
 System inspection commands:
 
 boot
 cpu
 sysinfo
+systeminfo
+hostname
+sysctl -a
+sw_vers
+devices
+ls /dev
+ls -l /dev
+cat /dev/random
+cat /dev/uptime
+write /dev/console hello-from-devfs
+copy motd.txt /dev/null
+proc
+proc tasks
+ls /proc
+cat /proc/version
+cat /proc/uptime
+cat /proc/meminfo
+cat /proc/tasks
+cat /proc/sched
+cat /proc/users
+uname
+ver
+frames
+frame
+paging
+vaddr 0x100000
+vmaptest
+vaddr 0x40000000
 heap
 heapcheck
 time
+date
 uptime
 
 Dynamic allocation commands:
@@ -33,3 +120,14 @@ realloc 1 512
 free
 free 1
 newtest 32
+
+Regression testing:
+
+selftest all
+selftest boot
+selftest vfs
+selftest devfs
+selftest procfs
+selftest users
+selftest tasks
+selftest syscall

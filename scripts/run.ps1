@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$Iso = Join-Path $Root "build\novaos.iso"
+$Iso = Join-Path $Root "build\quantos.iso"
 
 if (-not (Test-Path $Iso)) {
 	& "$PSScriptRoot\build.ps1"

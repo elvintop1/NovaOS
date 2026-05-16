@@ -1,10 +1,10 @@
-#include "nova/memory.hpp"
-#include "nova/multiboot.hpp"
-#include "nova/terminal.hpp"
+#include "quantos/memory.hpp"
+#include "quantos/multiboot.hpp"
+#include "quantos/terminal.hpp"
 
 #include <array>
 
-namespace nova::memory {
+namespace quantos::memory {
 namespace {
 extern "C" uint8_t kernel_end;
 

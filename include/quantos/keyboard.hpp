@@ -1,6 +1,6 @@
 #pragma once
 
-namespace nova::keyboard {
+namespace quantos::keyboard {
 void initialize();
 void on_interrupt();
 }

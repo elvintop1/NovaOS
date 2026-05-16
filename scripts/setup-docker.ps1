@@ -1,5 +1,5 @@
 param(
-	[string]$ImageName = "novaos-toolchain"
+	[string]$ImageName = "quantos-toolchain"
 )
 
 $ErrorActionPreference = "Stop"

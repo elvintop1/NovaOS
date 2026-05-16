@@ -1,10 +1,10 @@
-#include "nova/initrd.hpp"
-#include "nova/boot.hpp"
-#include "nova/multiboot.hpp"
+#include "quantos/initrd.hpp"
+#include "quantos/boot.hpp"
+#include "quantos/multiboot.hpp"
 
 #include <array>
 
-namespace nova::initrd {
+namespace quantos::initrd {
 namespace {
 constexpr uint32_t kMaxFiles = 32;
 constexpr uint32_t kTarBlockSize = 512;

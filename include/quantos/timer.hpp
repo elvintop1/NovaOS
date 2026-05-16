@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace nova::timer {
+namespace quantos::timer {
 void initialize(uint32_t frequency_hz);
 uint32_t ticks();
 uint32_t frequency();

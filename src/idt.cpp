@@ -1,16 +1,17 @@
-#include "nova/idt.hpp"
-#include "nova/cpu.hpp"
-#include "nova/keyboard.hpp"
-#include "nova/pic.hpp"
-#include "nova/serial.hpp"
-#include "nova/terminal.hpp"
-#include "nova/timer.hpp"
+#include "quantos/idt.hpp"
+#include "quantos/cpu.hpp"
+#include "quantos/keyboard.hpp"
+#include "quantos/pic.hpp"
+#include "quantos/serial.hpp"
+#include "quantos/syscall.hpp"
+#include "quantos/terminal.hpp"
+#include "quantos/timer.hpp"
 
 #include <array>
 #include <stdint.h>
 #include <string_view>
 
-namespace nova::idt {
+namespace quantos::idt {
 namespace {
 struct [[gnu::packed]] Entry {
 	uint16_t base_low;
@@ -81,6 +82,68 @@ std::string_view exception_name(uint32_t vector)
 	return kExceptionNames[vector];
 }
 
+bool exception_has_error_code(uint32_t vector)
+{
+	return vector == 8 ||
+		vector == 10 ||
+		vector == 11 ||
+		vector == 12 ||
+		vector == 13 ||
+		vector == 14 ||
+		vector == 17 ||
+		vector == 21 ||
+		vector == 29 ||
+		vector == 30;
+}
+
+void write_page_fault_summary(uint32_t error_code)
+{
+	terminal::write("page fault: ");
+	terminal::write((error_code & 1u) != 0 ? "protection" : "not-present");
+	terminal::write((error_code & 2u) != 0 ? ", write" : ", read");
+	terminal::write((error_code & 4u) != 0 ? ", user" : ", supervisor");
+	if ((error_code & 8u) != 0) {
+		terminal::write(", reserved-bit");
+	}
+	if ((error_code & 16u) != 0) {
+		terminal::write(", instruction-fetch");
+	}
+	if ((error_code & 32u) != 0) {
+		terminal::write(", protection-key");
+	}
+	if ((error_code & 64u) != 0) {
+		terminal::write(", shadow-stack");
+	}
+	if ((error_code & 32768u) != 0) {
+		terminal::write(", sgx");
+	}
+	terminal::write_line("");
+}
+
+void serial_write_page_fault_summary(uint32_t error_code)
+{
+	serial::write("page fault: ");
+	serial::write((error_code & 1u) != 0 ? "protection" : "not-present");
+	serial::write((error_code & 2u) != 0 ? ", write" : ", read");
+	serial::write((error_code & 4u) != 0 ? ", user" : ", supervisor");
+	if ((error_code & 8u) != 0) {
+		serial::write(", reserved-bit");
+	}
+	if ((error_code & 16u) != 0) {
+		serial::write(", instruction-fetch");
+	}
+	if ((error_code & 32u) != 0) {
+		serial::write(", protection-key");
+	}
+	if ((error_code & 64u) != 0) {
+		serial::write(", shadow-stack");
+	}
+	if ((error_code & 32768u) != 0) {
+		serial::write(", sgx");
+	}
+	serial::write("\n");
+}
+
 }
 
 extern "C" void load_idt(Pointer* pointer);
@@ -119,6 +182,7 @@ extern "C" void isr30();
 extern "C" void isr31();
 extern "C" void irq0();
 extern "C" void irq1();
+extern "C" void syscall128();
 
 void initialize()
 {
@@ -142,6 +206,8 @@ void initialize()
 	pic::remap();
 	set_gate(32, reinterpret_cast<uint32_t>(irq0), kernel_code_selector, interrupt_gate);
 	set_gate(33, reinterpret_cast<uint32_t>(irq1), kernel_code_selector, interrupt_gate);
+	constexpr uint8_t user_callable_interrupt_gate = 0xEE;
+	set_gate(syscall::kVector, reinterpret_cast<uint32_t>(syscall128), kernel_code_selector, user_callable_interrupt_gate);
 
 	pointer.limit = sizeof(entries) - 1;
 	pointer.base = reinterpret_cast<uint32_t>(&entries);
@@ -150,32 +216,46 @@ void initialize()
 }
 }
 
-extern "C" void exception_handler(uint32_t vector)
+extern "C" void exception_handler(uint32_t vector, uint32_t error_code)
 {
-	nova::terminal::set_color(nova::terminal::Color::LightRed, nova::terminal::Color::Black);
-	nova::terminal::write("\nCPU exception: ");
-	nova::terminal::write_hex(vector);
-	const std::string_view name = nova::idt::exception_name(vector);
+	quantos::terminal::set_color(quantos::terminal::Color::LightRed, quantos::terminal::Color::Black);
+	quantos::terminal::write("\nCPU exception: ");
+	quantos::terminal::write_hex(vector);
+	const std::string_view name = quantos::idt::exception_name(vector);
 	if (!name.empty()) {
-		nova::terminal::write(" ");
-		nova::terminal::write(name);
+		quantos::terminal::write(" ");
+		quantos::terminal::write(name);
+	}
+	if (quantos::idt::exception_has_error_code(vector)) {
+		quantos::terminal::write(" error=");
+		quantos::terminal::write_hex(error_code);
 	}
 	if (vector == 14) {
-		nova::terminal::write(" cr2=");
-		nova::terminal::write_hex(nova::cpu::read_cr2());
+		quantos::terminal::write(" cr2=");
+		quantos::terminal::write_hex(quantos::cpu::read_cr2());
 	}
-	nova::terminal::write_line("");
-	nova::serial::write("CPU exception: ");
-	nova::serial::write_hex(vector);
+	quantos::terminal::write_line("");
+	if (vector == 14) {
+		quantos::idt::write_page_fault_summary(error_code);
+	}
+	quantos::serial::write("CPU exception: ");
+	quantos::serial::write_hex(vector);
 	if (!name.empty()) {
-		nova::serial::write(" ");
-		nova::serial::write(name);
+		quantos::serial::write(" ");
+		quantos::serial::write(name);
+	}
+	if (quantos::idt::exception_has_error_code(vector)) {
+		quantos::serial::write(" error=");
+		quantos::serial::write_hex(error_code);
 	}
 	if (vector == 14) {
-		nova::serial::write(" cr2=");
-		nova::serial::write_hex(nova::cpu::read_cr2());
+		quantos::serial::write(" cr2=");
+		quantos::serial::write_hex(quantos::cpu::read_cr2());
 	}
-	nova::serial::write("\n");
+	quantos::serial::write("\n");
+	if (vector == 14) {
+		quantos::idt::serial_write_page_fault_summary(error_code);
+	}
 
 	for (;;) {
 		asm volatile("cli; hlt");
@@ -185,10 +265,10 @@ extern "C" void exception_handler(uint32_t vector)
 extern "C" void irq_handler(uint32_t irq)
 {
 	if (irq == 0) {
-		nova::timer::on_tick();
+		quantos::timer::on_tick();
 	} else if (irq == 1) {
-		nova::keyboard::on_interrupt();
+		quantos::keyboard::on_interrupt();
 	}
 
-	nova::pic::send_eoi(irq);
+	quantos::pic::send_eoi(irq);
 }

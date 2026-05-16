@@ -1,7 +1,7 @@
-#include "nova/pic.hpp"
-#include "nova/port.hpp"
+#include "quantos/pic.hpp"
+#include "quantos/port.hpp"
 
-namespace nova::pic {
+namespace quantos::pic {
 namespace {
 constexpr uint16_t kPic1Command = 0x20;
 constexpr uint16_t kPic1Data = 0x21;

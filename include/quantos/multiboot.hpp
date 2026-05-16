@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace nova::multiboot {
+namespace quantos::multiboot {
 constexpr uint32_t kBootloaderMagic = 0x2BADB002;
 
 struct [[gnu::packed]] Info {

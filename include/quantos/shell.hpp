@@ -1,9 +1,9 @@
 #pragma once
 
-namespace nova::shell {
+namespace quantos::shell {
 void start();
 void input(char character);
 void backspace();
 void submit();
+void poll();
 }
-

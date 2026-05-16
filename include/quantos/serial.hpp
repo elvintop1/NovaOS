@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string_view>
 
-namespace nova::serial {
+namespace quantos::serial {
 bool initialize();
 bool is_ready();
 void write(char character);

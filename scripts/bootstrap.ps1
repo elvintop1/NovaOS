@@ -1,5 +1,5 @@
 param(
-	[string]$ImageName = "novaos-toolchain"
+	[string]$ImageName = "quantos-toolchain"
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 & "$PSScriptRoot\build.ps1" -ImageName $ImageName
 
 Write-Host ""
-Write-Host "NovaOS environment is ready."
-Write-Host "ISO: build\novaos.iso"
+Write-Host "QuantOS environment is ready."
+Write-Host "ISO: build\quantos.iso"
 Write-Host "Run with: .\scripts\run.ps1"
 

@@ -1,9 +1,9 @@
-#include "nova/panic.hpp"
-#include "nova/cpu.hpp"
-#include "nova/serial.hpp"
-#include "nova/terminal.hpp"
+#include "quantos/panic.hpp"
+#include "quantos/cpu.hpp"
+#include "quantos/serial.hpp"
+#include "quantos/terminal.hpp"
 
-namespace nova {
+namespace quantos {
 [[noreturn]] void panic(std::string_view message)
 {
 	terminal::set_color(terminal::Color::White, terminal::Color::Red);

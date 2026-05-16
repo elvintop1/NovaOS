@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <string_view>
 
-namespace nova::terminal {
+namespace quantos::terminal {
 enum class Color : uint8_t {
 	Black = 0,
 	Blue = 1,

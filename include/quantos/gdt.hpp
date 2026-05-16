@@ -1,6 +1,6 @@
 #pragma once
 
-namespace nova::idt {
+namespace quantos::gdt {
 void initialize();
 }
 
